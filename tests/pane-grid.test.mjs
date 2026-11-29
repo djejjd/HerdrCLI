@@ -42,3 +42,13 @@ test('无会话时按来源展示账户余额及订阅，不串入会话费用',
   const {nextReading}=await import('../mods/pane-grid/refresh.js');
   assert.equal(nextReading({sessionId:'old',complete:true},overview),overview);
 });
+
+test('小于一美分的会话账单保留金额',()=>{
+  assert.equal(feeRows({amount:0.0007769999999999999},null)[0],'$0.000777');
+  assert.equal(feeRows({amount:0.001374},null)[0],'$0.001374');
+});
+
+test('会话金额已到但账户未绑定时保留带来源读数',async()=>{
+  const {withAccountOverview}=await import('../mods/session-footer/grid-readings.js');
+  assert.deepEqual(withAccountOverview(['$0.001374',''],{billing:['key 余 $3','codex 5h 余 80%']}),['$0.001374','key 余 $3 · codex 5h 余 80%']);
+});

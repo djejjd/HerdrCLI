@@ -7,7 +7,7 @@ export function feeRows(bill, account, keyCard) {
   const windows = ['5h', '周'].map(label => readings.find(row => row.label === label)).filter(Boolean);
   const remaining = balance ? `余 ${balance.value}` : '';
   let amount = account?.kind === 'subscription' ? '订阅已含' : '—';
-  if (Number.isFinite(bill?.amount)) amount = `${bill.partial || bill.pending ? '≥' : ''}$${bill.amount.toFixed(2)}`;
+  if (Number.isFinite(bill?.amount)) amount = `${bill.partial || bill.pending ? '≥' : ''}$${(bill.amount > 0 && bill.amount < 0.01 ? Number(bill.amount.toPrecision(12)).toString() : bill.amount.toFixed(2))}`;
   else if (bill?.pending) amount = '待计价';
   if (!windows.length) return [amount, remaining];
   return [[amount, remaining].filter(Boolean).join(' · '), windows.map(row => `${row.label}余 ${row.value}`.replace('5h余', '5h 余')).join(' · ')];
@@ -32,4 +32,10 @@ export function accountOverview(cards, program) {
   const details = [...balances,...windows];
   if (!details.length) return null;
   return {scope:'accounts',billing:[balances[0] ?? windows[0], balances.length ? windows[0] ?? '' : ''],details,complete:false};
+}
+
+// 会话尚无匹配的余量时，账户参考读数保留各自来源。
+export function withAccountOverview(billing, overview) {
+  if (!billing[0] || billing[1] || !overview) return billing;
+  return [billing[0], overview.billing.filter(Boolean).join(' · ')];
 }

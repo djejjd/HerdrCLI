@@ -1,0 +1,45 @@
+--- a/codex-rs/tui/src/bottom_pane/chat_composer.rs
++++ b/codex-rs/tui/src/bottom_pane/chat_composer.rs
+@@ -4828,8 +4828,14 @@
+                         && self.draft.input_enabled
+                         && !footer_props.is_task_running
+                         && self.footer.collaboration_mode_indicator.is_some();
+-                    let show_shortcuts_hint =
+-                        footer_props.mode == FooterMode::ComposerEmpty && !self.is_in_paste_burst();
++                    // Herdr's custom status line owns the idle footer. Keep the shortcut actions.
++                    let custom_status_line = self.with_status_surface_content(
++                        StatusLineFocus::Focused,
++                        |status| status.is_some_and(|line| line.as_native().is_none()),
++                    );
++                    let show_shortcuts_hint = !custom_status_line
++                        && footer_props.mode == FooterMode::ComposerEmpty
++                        && !self.is_in_paste_burst();
+                     let show_queue_hint = footer_props.mode == FooterMode::ComposerHasDraft
+                         && footer_props.is_task_running;
+                     let status_line_active = self.footer.status_line_enabled;
+--- a/codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs
++++ b/codex-rs/tui/src/bottom_pane/chat_composer/passive_hints.rs
+@@ -313,7 +313,9 @@
+                 [Line::from(agent.clone().set_style(secondary_text_style()))],
+             );
+         }
+-        if mode == FooterMode::ComposerEmpty && can_navigate && !self.is_in_paste_burst() {
++        let custom_status = self.footer.status_line_enabled
++            && self.footer.status_line_value.as_ref().is_some_and(|line| line.as_native().is_none());
++        if !custom_status && mode == FooterMode::ComposerEmpty && can_navigate && !self.is_in_paste_burst() {
+             if self.agents_navigation_available() {
+                 hints.add(
+                     Agents,
+--- a/codex-rs/tui/src/statusline_provider.rs
++++ b/codex-rs/tui/src/statusline_provider.rs
+@@ -199,6 +199,10 @@
+         &self,
+         snapshot: Value,
+     ) -> Result<McpResourceReadResponse, codex_app_server_client::TypedRequestError> {
++        let mut snapshot = snapshot;
++        if let (Some(state), Ok((columns, _))) = (snapshot.as_object_mut(), crossterm::terminal::size()) {
++            state.insert("herdr_columns".into(), columns.saturating_sub(4).into());
++        }
+         let provider = &self.provider;
+         self.client
+             .request_typed(ClientRequest::McpResourceRead {

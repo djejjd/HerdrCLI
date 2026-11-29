@@ -3,7 +3,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {quotaSelection, quotaReadings, resetLabel} from '../session-footer/model.js';
-import {accountOverview,feeRows} from '../session-footer/grid-readings.js';
+import {accountOverview,feeRows,withAccountOverview} from '../session-footer/grid-readings.js';
 const run = promisify(execFile);
 const reader = fileURLToPath(new URL('../session-footer/read.mjs', import.meta.url));
 const quota = fetch('http://127.0.0.1:3425/v1/magpie/quotas?kept=1',{signal:AbortSignal.timeout(2600),redirect:'error'})
@@ -23,5 +23,6 @@ if (reason) details.push(reason);
 const overview = accountOverview(cards,process.argv[3]);
 const session = {sessionId:route?.sessionId, complete:Boolean(route?.sessionId && billing[0] !== '—' && billing[1] && !reason), model:route?.model, billing, details};
 if (billing[0] === '—') session.billing = [billing[1], ''];
+if (!account && !route?.keyCard) session.billing = withAccountOverview(session.billing,overview);
 const accountOnly = !route?.sessionId || !session.billing.some(Boolean);
 console.log(JSON.stringify(accountOnly ? overview : session));

@@ -11,8 +11,8 @@ import { boundSession, codexSessionQuery, modelRoute } from './model.js';
 import { footerThreadName } from './client-thread.js';
 import { familyCost, latestBillingKey } from './fee.js';
 
-async function keyBalance(csv,session) {
-  const usage=latestBillingKey(csv,session);
+async function keyBalance(csv,session,responseIds) {
+  const usage=latestBillingKey(csv,session,responseIds);
   if (!usage) return null;
   try {
     const config=JSON.parse(await readFile(join(homedir(),'.config/magpie/providers.json'),'utf8'));
@@ -97,6 +97,28 @@ async function verifiedIdentity() {
   return identity.ok ? identity : null;
 }
 
+async function kimiResponses(id) {
+  if (!/^[a-f0-9-]{36}$/i.test(id)) return null;
+  const root = join(homedir(), '.kimi-code', 'sessions');
+  const matches = [];
+  for (const workspace of await readdir(root,{withFileTypes:true})) {
+    if (!workspace.isDirectory()) continue;
+    const file = join(root,workspace.name,'session_'+id,'agents','main','wire.jsonl');
+    try { matches.push(await open(file)); } catch { /* 其它工作区没有该会话。 */ }
+  }
+  const ids = new Set();
+  try {
+    if (matches.length !== 1) return null;
+    for await (const line of matches[0].readLines()) {
+      try {
+        const record = JSON.parse(line);
+        if (record.type === 'context.append_loop_event' && typeof record.event?.messageId === 'string') ids.add(record.event.messageId);
+      } catch { /* 最后一条可能尚未写完。 */ }
+    }
+    return ids;
+  } finally { await Promise.all(matches.map(file=>file.close())); }
+}
+
 async function readRoute() {
   const direct = process.argv[4] === 'native' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(address);
   if (!direct && !/^t[a-z0-9]+$/i.test(address ?? '')) return null;
@@ -135,7 +157,8 @@ async function readRoute() {
           children.push(...JSON.parse(result.stdout || '[]'));
         } catch { partial = true; }
       }
-      return {...route,sessionId:identity.sessionId,keyCard:await keyBalance(stdout,identity.sessionId),bill:{...familyCost(stdout,identity.sessionId,children),partial}};
+      const responseIds = identity.program === 'kimi' ? await kimiResponses(identity.sessionId) : null;
+      return {...route,sessionId:identity.sessionId,keyCard:await keyBalance(stdout,identity.sessionId,responseIds),bill:{...familyCost(stdout,identity.sessionId,children,responseIds),partial}};
     } catch { return {...route,sessionId:identity.sessionId,bill:null}; }
   } catch { return null; }
 }

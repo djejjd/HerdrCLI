@@ -2,7 +2,7 @@
 import {createInterface} from 'node:readline';
 import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {line} from './line.mjs';
+import {compactLine,terminalWidth} from './line.mjs';
 const reader=fileURLToPath(new URL('../pane-grid/read.mjs',import.meta.url));
 const uri='ui://herdr-status/footer';
 const cache=new Map();
@@ -31,9 +31,10 @@ function respond(method,p={}) {
     case 'resources/templates/list':return {resourceTemplates:[]};
     case 'resources/read':{
       if(p.uri!==uri)throw Error();
-      const thread=p._meta?.['com.openai/codex-statusline-state']?.thread??{};
+      const state=p._meta?.['com.openai/codex-statusline-state']??{};
+      const thread=state.thread??{};
       const model=thread.model??{};
-      const text=line({model:model.display_name,mode:[model.provider,model.reasoning_level].filter(Boolean).join(' '),cwd:thread.workspace?.cwd,percent:thread.usage?.context?.used_percentage},billing(thread.id));
+      const text=compactLine({model:model.display_name,mode:[model.provider,model.reasoning_level].filter(Boolean).join(' '),cwd:thread.workspace?.cwd,percent:thread.usage?.context?.used_percentage},billing(thread.id),state.herdr_columns??Infinity,terminalWidth);
       return {contents:[{uri,mimeType:'application/json',text:JSON.stringify({type:'text',children:[text]})}]};
     }
     default:throw Error();

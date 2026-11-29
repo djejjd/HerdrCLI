@@ -2,23 +2,27 @@
 import {execFile} from 'node:child_process';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
-import {truncateToWidth} from '@earendil-works/pi-tui';
+import {pathToFileURL} from 'node:url';
+import {visibleWidth,truncateToWidth} from '@earendil-works/pi-tui';
 export default function activate(pi) {
-  pi.on('session_start',(_event,ctx)=>{
+  pi.on('session_start',async (_event,ctx)=>{
+    const {compactLine}=await import(pathToFileURL(join(homedir(),'.config/herdr-app/mods/native-status/line.mjs')).href);
     ctx.ui.setFooter((tui,theme)=>{
-      let rows=[], next=0, pending=false, closed=false;
-      return {invalidate(){},dispose(){closed=true;},render(width){
-        if (!pending && Date.now()>=next) {
+      let rows=[], timer, pending=false, closed=false;
+      return {invalidate(){},dispose(){closed=true;clearTimeout(timer);},render(width){
+        if (!pending && !timer) {
           pending=true;
           execFile(process.execPath,[join(homedir(),'.config/herdr-app/mods/pane-grid/read.mjs'),ctx.sessionManager.getSessionId(),'pi','native'],{timeout:12000},(err,out)=>{
             if(closed)return;
-            try {if(!err)rows=JSON.parse(out)?.billing??rows;} catch {}
-            next=Date.now()+(rows.length?10000:1500);pending=false;tui.requestRender();
+            let complete=false;
+            try {if(!err){const data=JSON.parse(out);rows=data?.billing??rows;complete=data?.complete;}} catch {}
+            pending=false;
+            timer=setTimeout(()=>{timer=undefined;tui.requestRender();},complete?10000:1500);
+            tui.requestRender();
           });
         }
         const pct=ctx.getContextUsage()?.percent;
-        const cwd=ctx.cwd.startsWith(homedir()+'/')?'~'+ctx.cwd.slice(homedir().length):ctx.cwd;
-        const text=[ctx.model?.name??ctx.model?.id,[ctx.model?.provider,ctx.thinkingLevel].filter(Boolean).join(' '),cwd,Number.isFinite(pct)?`上下文已用 ${Math.round(pct)}%`:null,...rows].filter(Boolean).join(' · ');
+        const text=compactLine({model:ctx.model?.name??ctx.model?.id,mode:[ctx.model?.provider,ctx.thinkingLevel].filter(Boolean).join(' '),cwd:ctx.cwd,percent:pct},rows,width,visibleWidth);
         return [truncateToWidth(theme.fg('muted',text),width)];
       }};
     });
