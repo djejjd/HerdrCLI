@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname,join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { descendants,mountedIdentity,selectedIdentity } from './identity.js';
+import { descendants,mountedIdentity,selectedIdentity,primaryThreadQuery } from './identity.js';
 const [pid,program]=process.argv.slice(2);
 if(!/^\d+$/.test(pid??''))process.exit(1);
 try {
@@ -36,5 +36,10 @@ try {
       const match=path.match(/\/([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/i);if(match)ids.add(match[1]);
     }
   }
-  console.log(JSON.stringify({sessionId:ids.size===1?[...ids][0]:null}));
+  let sessionId=ids.size===1 ? [...ids][0] : null;
+  if (program==='codex' && ids.size>1) {
+    const state=join(process.env.CODEX_HOME || join(homedir(),'.codex'),'state_5.sqlite');
+    sessionId=execFileSync('/usr/bin/sqlite3',['-readonly',state,primaryThreadQuery([...ids])],{encoding:'utf8',timeout:1000}).trim() || null;
+  }
+  console.log(JSON.stringify({sessionId}));
 }catch{console.log('{"sessionId":null}');}

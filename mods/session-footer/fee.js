@@ -34,7 +34,13 @@ export function showFooter(address, agents, program) {
   return !!address && (agents.some(agent => agent.address === address) || /^(codex|claude|omp|opencode|dsh-tui)$/i.test(program ?? ''));
 }
 
-export function familyCost(text,root,children) {
+function billingSession(row,index,root,responseIds,program) {
+  if (row[index.session]) return row[index.session];
+  if (row[index.agent] === (program === 'dsh-tui' ? 'dsh' : 'kimi') && responseIds?.has(row[index.response_id])) return root;
+  return null;
+}
+
+export function familyCost(text,root,children,responseIds,program) {
   const groups = new Map([[root,{name:'主对话',amount:null,pending:0}]]);
   for (const {id,name} of children) if (id && !groups.has(id)) groups.set(id,{name,amount:null,pending:0});
   const records = csvRecords(text);
@@ -42,7 +48,7 @@ export function familyCost(text,root,children) {
   const index = Object.fromEntries(header.map((name,position) => [name,position]));
   const requests = new Map();
   for (const row of records) {
-    const session = row[index.session];
+    const session = billingSession(row,index,root,responseIds,program);
     if (!groups.has(session) || !/^2\d\d$/.test(row[index.status])) continue;
     const raw = row[index.cost_usd]?.trim();
     const amount = raw && Number.isFinite(Number(raw)) && Number(raw)>=0 ? Number(raw) : null;
@@ -59,13 +65,13 @@ export function familyCost(text,root,children) {
   return {amount:total,pending,main:groups.get(root),children:[...groups.values()].slice(1)};
 }
 
-export function latestBillingKey(text,session) {
+export function latestBillingKey(text,session,responseIds,program) {
   const records=csvRecords(text);
   const header=records.next().value ?? [];
   const index=Object.fromEntries(header.map((field,position)=>[field,position]));
   let latest=-Infinity, result=null;
   for (const row of records) {
-    if (row[index.session]!==session || !/^2\d\d$/.test(row[index.status])) continue;
+    if (billingSession(row,index,session,responseIds,program)!==session || !/^2\d\d$/.test(row[index.status])) continue;
     const time=Date.parse(row[index.time]);
     if (!Number.isFinite(time) || time<latest) continue;
     latest=time;

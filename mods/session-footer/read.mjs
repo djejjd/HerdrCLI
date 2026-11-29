@@ -8,10 +8,11 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { boundSession, codexSessionQuery, modelRoute } from './model.js';
 
+import { footerThreadName } from './client-thread.js';
 import { familyCost, latestBillingKey } from './fee.js';
 
-async function keyBalance(csv,session) {
-  const usage=latestBillingKey(csv,session);
+async function keyBalance(csv,session,responseIds,program) {
+  const usage=latestBillingKey(csv,session,responseIds,program);
   if (!usage) return null;
   try {
     const config=JSON.parse(await readFile(join(homedir(),'.config/magpie/providers.json'),'utf8'));
@@ -71,6 +72,18 @@ async function codexIdentity() {
   const {stdout} = await execute('sqlite3', ['-readonly', '-json', join(root, 'logs_2.sqlite'), sql], {timeout:1500});
   const records = JSON.parse(stdout || '[]');
   if (records.length === 1) return {...records[0],program:'codex'};
+  if (records.length === 0) {
+    const screen = await execute('hc',['read',address],{timeout:1200,maxBuffer:512*1024});
+    const cwd = terminal.foreground.cwd;
+    const name = footerThreadName(screen.stdout,cwd,homedir());
+    if (name) {
+      const quote = text => "'"+text.replaceAll("'","''")+"'";
+      const sql = `SELECT id AS sessionId,model FROM threads WHERE cwd=${quote(cwd)} AND name=${quote(name)} AND (thread_source='user' OR (thread_source IS NULL AND source='cli')) LIMIT 2`;
+      const result = await execute('sqlite3',['-readonly','-json',join(root,'state_5.sqlite'),sql],{timeout:1000});
+      const matches = JSON.parse(result.stdout || '[]');
+      if (matches.length === 1) return {...matches[0],program:'codex'};
+    }
+  }
   const sessionId = records.length === 0 && boundSession(terminal, started);
   return sessionId ? {sessionId,program:'codex'} : null;
 }
@@ -84,15 +97,61 @@ async function verifiedIdentity() {
   return identity.ok ? identity : null;
 }
 
-async function readRoute() {
-  if (!/^t[a-z0-9]+$/i.test(address ?? '')) return null;
+async function kimiResponses(id) {
+  if (!/^[a-f0-9-]{36}$/i.test(id)) return null;
+  const root = join(homedir(), '.kimi-code', 'sessions');
+  const matches = [];
+  for (const workspace of await readdir(root,{withFileTypes:true})) {
+    if (!workspace.isDirectory()) continue;
+    const file = join(root,workspace.name,'session_'+id,'agents','main','wire.jsonl');
+    try { matches.push(await open(file)); } catch { /* 其它工作区没有该会话。 */ }
+  }
+  const ids = new Set();
   try {
-    const identity = await verifiedIdentity();
+    if (matches.length !== 1) return null;
+    for await (const line of matches[0].readLines()) {
+      try {
+        const record = JSON.parse(line);
+        if (record.type === 'context.append_loop_event' && typeof record.event?.messageId === 'string') ids.add(record.event.messageId);
+      } catch { /* 最后一条可能尚未写完。 */ }
+    }
+    return ids;
+  } finally { await Promise.all(matches.map(file=>file.close())); }
+}
+
+// DSH 0.20.1 的原生账单身份来自当前会话压缩事件流中的响应 ID。
+async function dshResponses(id) {
+  if (!/^[a-f0-9-]{36}$/i.test(id)) return null;
+  const root = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'sessions');
+  const matches = [];
+  for (const workspace of await readdir(root,{withFileTypes:true})) {
+    if (!workspace.isDirectory()) continue;
+    const dir=join(root,workspace.name);
+    for(const name of [id,'session-'+id]) {
+      const path=join(dir,name,'session.v3.jsonl.zstd');
+      try {const file=await open(path);await file.close();matches.push(path);}catch{}
+    }
+  }
+  if(matches.length!==1)return null;
+  const {stdout}=await execute('zstd',['-qdc',matches[0]],{maxBuffer:32*1024*1024,timeout:2500});
+  const ids=new Set();
+  for(const line of stdout.split('\n')) {
+    try{const entry=JSON.parse(line);const response=entry.data?.message?.source?.replayState?.response?.responseId;
+      if(entry.type==='assistant/message'&&typeof response==='string')ids.add(response);
+    }catch{}
+  }
+  return ids;
+}
+
+async function readRoute() {
+  const direct = process.argv[4] === 'native' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(address);
+  if (!direct && !/^t[a-z0-9]+$/i.test(address ?? '')) return null;
+  try {
+    const identity = direct ? {sessionId:address,program:process.argv[5]} : await verifiedIdentity();
     if (!identity?.sessionId) return null;
     const resultRoute = await get('route?' + new URLSearchParams({session:identity.sessionId})).catch(() => null);
     const model = identity.program === 'omp' ? await ompModel(identity.sessionId).catch(() => null) : identity.model;
-    const route = modelRoute(model, resultRoute?.route);
-    if (!route) return null;
+    const route = modelRoute(model, resultRoute?.route) ?? {};
     try {
       const {stdout} = await execute('magpie', ['usage','--csv','all'], {timeout:3500,maxBuffer:16*1024*1024});
       let children = [], partial = false;
@@ -122,10 +181,11 @@ async function readRoute() {
           children.push(...JSON.parse(result.stdout || '[]'));
         } catch { partial = true; }
       }
-      return {...route,sessionId:identity.sessionId,keyCard:await keyBalance(stdout,identity.sessionId),bill:{...familyCost(stdout,identity.sessionId,children),partial}};
-    } catch { return {...route, cost:null}; }
+      const responseIds = identity.program === 'kimi' ? await kimiResponses(identity.sessionId) : identity.program === 'dsh-tui' ? await dshResponses(identity.sessionId) : null;
+      return {...route,sessionId:identity.sessionId,keyCard:await keyBalance(stdout,identity.sessionId,responseIds,identity.program),bill:{...familyCost(stdout,identity.sessionId,children,responseIds,identity.program),partial}};
+    } catch { return {...route,sessionId:identity.sessionId,bill:null}; }
   } catch { return null; }
 }
 
 const [quota, route] = await Promise.all([process.argv[3]==='fee' ? null : get('quotas?kept=1').catch(() => null), address==='quota' ? null : readRoute()]);
-console.log(JSON.stringify({cards:Array.isArray(quota?.data) ? quota.data : null, route}));
+console.log(JSON.stringify({cards:Array.isArray(quota?.data) ? quota.data : null, route,reason:route ? (route.bill ? null : '账单暂不可用') : '无法核实当前会话'}));

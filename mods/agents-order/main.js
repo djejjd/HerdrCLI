@@ -838,7 +838,7 @@ export default class Agents extends View {
     const sort = sortOf();
     const all = terminals();
     const liveAgents = agents();
-    if (props()?.tree && !checking()) {
+    if (props()?.tree && !checking() && find(layout(), "status")) {
       const focus = focused();
       const address = focus?.shown ?? focus?.terminal;
       const visible = showFooter(address, liveAgents, all.find(term => term.address === address)?.foreground?.name);
