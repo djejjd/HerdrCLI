@@ -11,8 +11,8 @@ import { boundSession, codexSessionQuery, modelRoute } from './model.js';
 import { footerThreadName } from './client-thread.js';
 import { familyCost, latestBillingKey } from './fee.js';
 
-async function keyBalance(csv,session,responseIds) {
-  const usage=latestBillingKey(csv,session,responseIds);
+async function keyBalance(csv,session,responseIds,program) {
+  const usage=latestBillingKey(csv,session,responseIds,program);
   if (!usage) return null;
   try {
     const config=JSON.parse(await readFile(join(homedir(),'.config/magpie/providers.json'),'utf8'));
@@ -119,6 +119,30 @@ async function kimiResponses(id) {
   } finally { await Promise.all(matches.map(file=>file.close())); }
 }
 
+// DSH 0.20.1 的原生账单身份来自当前会话压缩事件流中的响应 ID。
+async function dshResponses(id) {
+  if (!/^[a-f0-9-]{36}$/i.test(id)) return null;
+  const root = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'sessions');
+  const matches = [];
+  for (const workspace of await readdir(root,{withFileTypes:true})) {
+    if (!workspace.isDirectory()) continue;
+    const dir=join(root,workspace.name);
+    for(const name of [id,'session-'+id]) {
+      const path=join(dir,name,'session.v3.jsonl.zstd');
+      try {const file=await open(path);await file.close();matches.push(path);}catch{}
+    }
+  }
+  if(matches.length!==1)return null;
+  const {stdout}=await execute('zstd',['-qdc',matches[0]],{maxBuffer:32*1024*1024,timeout:2500});
+  const ids=new Set();
+  for(const line of stdout.split('\n')) {
+    try{const entry=JSON.parse(line);const response=entry.data?.message?.source?.replayState?.response?.responseId;
+      if(entry.type==='assistant/message'&&typeof response==='string')ids.add(response);
+    }catch{}
+  }
+  return ids;
+}
+
 async function readRoute() {
   const direct = process.argv[4] === 'native' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(address);
   if (!direct && !/^t[a-z0-9]+$/i.test(address ?? '')) return null;
@@ -157,8 +181,8 @@ async function readRoute() {
           children.push(...JSON.parse(result.stdout || '[]'));
         } catch { partial = true; }
       }
-      const responseIds = identity.program === 'kimi' ? await kimiResponses(identity.sessionId) : null;
-      return {...route,sessionId:identity.sessionId,keyCard:await keyBalance(stdout,identity.sessionId,responseIds),bill:{...familyCost(stdout,identity.sessionId,children,responseIds),partial}};
+      const responseIds = identity.program === 'kimi' ? await kimiResponses(identity.sessionId) : identity.program === 'dsh-tui' ? await dshResponses(identity.sessionId) : null;
+      return {...route,sessionId:identity.sessionId,keyCard:await keyBalance(stdout,identity.sessionId,responseIds,identity.program),bill:{...familyCost(stdout,identity.sessionId,children,responseIds,identity.program),partial}};
     } catch { return {...route,sessionId:identity.sessionId,bill:null}; }
   } catch { return null; }
 }

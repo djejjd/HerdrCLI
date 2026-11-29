@@ -47,3 +47,9 @@ test('Kimi 仅接收本会话已核实的响应账单',async()=>{
   const csv='session,agent,response_id,status,cost_usd\n,kimi,match,200,0.01\n,kimi,other,200,3\nelse,kimi,match,200,5';
   assert.equal(familyCost(csv,'my-session',[],new Set(['match'])).amount,0.01);
 });
+
+test('DSH 只关联当前响应和 DSH 来源的成功账单',async()=>{
+  const {familyCost}=await import('../mods/session-footer/fee.js');
+  const csv='session,agent,response_id,status,cost_usd\n,dsh,match,200,0.001906\n,kimi,match,200,7\nother,dsh,match,200,3\n,dsh,unknown,200,4';
+  assert.equal(familyCost(csv,'current',[],new Set(['match']),'dsh-tui').amount,0.001906);
+});
