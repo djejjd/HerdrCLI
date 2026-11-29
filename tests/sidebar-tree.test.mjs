@@ -85,10 +85,10 @@ test('切换到分屏只放大一次，单窗和重复选择保持焦点', async
   assert.equal(needsSinglePane(split,'p2'),false);
 });
 
-test('在任意目标 Space 后台新建并保留焦点', async () => {
+test('在任意目标 Space 新建并聚焦 Shell', async () => {
   const { terminalAction } = await import('../mods/agents-order/unified-sidebar-index.js');
   for (const active of [true,false]) {
-    assert.deepEqual(terminalAction({id:'b',active}), {space:'b',focus:false});
+    assert.deepEqual(terminalAction({id:'b',active}), {space:'b',focus:true});
   }
 });
 

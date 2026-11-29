@@ -1,3 +1,4 @@
+import { activityDots } from './activity-dots.js';
 import {shared} from 'herdr';
 import {statusText} from './sidebar-policy.js';
 // 待办视图：标题分段、行、空/错误/冲突态。只消费 todo.js 的视图模型。
@@ -18,11 +19,13 @@ export function statusIcon(state, t) {
 
 // 八个固定点沿方框依次点亮；由宿主动画驱动，隐藏时自动停止。
 function squareActivity(t) {
-  const points = [[0,0],[5,0],[10,0],[10,5],[10,10],[5,10],[0,10],[0,5]];
-  return div().relative().size(13).flex_none().tooltip('运行中').children(points.map(([x,y], i) =>
-    div().absolute().left(x).top(y).size(3).rounded_full().bg(t.border)
-      .child(div().absolute().left(0).top(-5).text_size(10).text_color(t.foreground)
-        .frames(points.map((_, step) => (step - i + points.length) % points.length < 3 ? '•' : ' '),125))));
+  const dots = activityDots.flatMap(({x, y, frames, dimFrames}) => {
+    // 两种亮度共用字形、字号和基线，每一帧只显示其中一个。
+    const layer = (color, sequence) => div().absolute().left(x).top(y - 5)
+      .text_size(10).text_color(color).frames(sequence, 125);
+    return [layer(t.border, dimFrames), layer(t.foreground, frames)];
+  });
+  return div().relative().size(13).flex_none().tooltip('运行中').children(dots);
 }
 
 // 将主题完成绿与次级文字色混合，让细勾在浅、深色侧栏中都柔和一些。

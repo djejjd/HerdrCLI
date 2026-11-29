@@ -48,7 +48,7 @@ export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
           .h_full().w(38).justify_center().flex_none().items_center()
           .rounded(6).bg(t.raised).text_size(12).text_color(t.muted).cursor_pointer()
           .hover(style => style.bg(t.selected).text_color(t.foreground)).active(style => style.bg(t.selected))
-          .tooltip('在此 Space 后台新建终端').on_mouse_down('left',(_e,cx) => cx.stop_propagation())
+          .tooltip('在此 Space 新建并切换到 Shell').on_mouse_down('left',(_e,cx) => cx.stop_propagation())
           .on_click((_e,cx) => {
             cx.stop_propagation();
             if (view.hoveredSpace !== s.id || view.spaceDrag) return;

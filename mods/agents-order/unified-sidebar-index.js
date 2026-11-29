@@ -74,7 +74,7 @@ export function needsSinglePane(snapshot, id) {
   return Boolean(target && !target.zoomed && snapshot.some(pane => pane.tab === target.tab && pane.pane !== id));
 }
 
-// 按目标 Space 后台创建，保留两个 Space 的选中项。
+// 在目标 Space 创建终端并将焦点交给新标签。
 export function terminalAction(space) {
-  return {space:space.id, focus:false};
+  return {space:space.id, focus:true};
 }
