@@ -1,10 +1,18 @@
 // 五种输入区共用的单行字段顺序；所有颜色由终端主题提供。
 import {homedir} from 'node:os';
+// 只在可见元数据中匹配完整来源标识，订阅窗口保留自己的来源。
+export function balanceLabels(rows, ...visible) {
+  const normalize = text => text.toLowerCase().replaceAll('_','-');
+  const sources = new Set(visible.filter(Boolean).flatMap(text => normalize(text).match(/[a-z0-9_.-]+/g) ?? []));
+  return rows.map(row => row?.replace(/(^| · )([a-z0-9_.-]+) 余 (?=[^·])/gi,
+    (original, prefix, name) => sources.has(normalize(name)) ? prefix + '余 ' : original));
+}
+
 export function line({model,mode,cwd,percent},billing=[]) {
   const home=homedir();
   const path=cwd===home?'~':cwd?.startsWith(home+'/')?'~'+cwd.slice(home.length):cwd;
   const context=Number.isFinite(percent)&&percent>=0&&percent<=100?`上下文已用 ${Math.round(percent)}%`:null;
-  return [model,mode,path,context,...billing].filter(Boolean).map(value=>String(value).replace(/[\x00-\x1f\x7f]/g,' ')).join(' · ');
+  return [model,mode,path,context,...balanceLabels(billing,model,mode)].filter(Boolean).map(value=>String(value).replace(/[\x00-\x1f\x7f]/g,' ')).join(' · ');
 }
 
 // 宽度不足时先缩短目录和元数据，保留用量字段的数值与归属。

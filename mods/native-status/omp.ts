@@ -1,4 +1,5 @@
 // OMP 使用原生 status 段显示当前会话账单。切换会话即取消旧读取。
+import {balanceLabels} from './line.mjs';
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +20,7 @@ export default function activate(api) {
         try {
           if (!error) {
             const result = JSON.parse(output);
-            const text = result?.billing?.filter(Boolean).join(' · ');
+            const text = balanceLabels(result?.billing??[],ctx.model?.name??ctx.model?.id).filter(Boolean).join(' · ');
             if (text && text !== previous) {
               ctx.ui.setStatus('herdr-billing', text);
               previous = text;

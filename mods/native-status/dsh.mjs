@@ -1,3 +1,4 @@
+import {balanceLabels} from './line.mjs';
 import {execFile} from 'node:child_process';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
@@ -18,8 +19,8 @@ export function apply(ctx){
       child=undefined;
       if(id!==lastId)return;
       next=Date.now()+2000;
-      try{const result=JSON.parse(out);const text=result?.billing?.filter(Boolean).join(' · ');
-        if(!error&&text&&text!==previous){const parts=result.billing.filter(Boolean);for(let i=0;i<4;i++)ctx.tuiStatus.setField('herdr-fee-'+i,parts[i],{slot:'left-tail',maxCells:32});previous=text;}
+      try{const result=JSON.parse(out);const parts=balanceLabels(result?.billing??[],channel.model).filter(Boolean);const text=parts.join(' · ');
+        if(!error&&text&&text!==previous){for(let i=0;i<4;i++)ctx.tuiStatus.setField('herdr-fee-'+i,parts[i],{slot:'left-tail',maxCells:32});previous=text;}
         if(result?.complete)next=Date.now()+10000;
       }catch{}
     });
