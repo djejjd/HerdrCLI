@@ -49,7 +49,7 @@ export function sidebarAgents(reported, terminals, panes, spaces, includeShell =
     const index = space.tabs.findIndex(tab => tab.id === pane.tab);
     rows.push({address:term.address, pane:pane.pane, tab:pane.tab, space:space.id,
       space_name:space.name, tab_index:index, tab_name:space.tabs[index].name,
-      status:'unknown', title:pane.title ?? '', focused:pane.focused, pinned:!!term.pinned,
+      status:'unknown', title:pane.title ?? '', focused:pane.focused, pinned:Boolean(term.pinned || term.labels?.["herdr.pinned"]),
       seq:0, program:!/^opencode(?:\.exe)?$/i.test(term.foreground?.name ?? '') ? {key:'shell',name:'Shell',icon:'mods/workspace-chrome/terminal.svg',tint:true,agent:false} : {key:'opencode',name:'OpenCode',icon:'icons/opencode.svg',tint:true,agent:true}});
   }
   return rows;
@@ -74,7 +74,7 @@ export function needsSinglePane(snapshot, id) {
   return Boolean(target && !target.zoomed && snapshot.some(pane => pane.tab === target.tab && pane.pane !== id));
 }
 
-// 仅当前 Space 提供新建终端所需的命令参数。
+// 按目标 Space 后台创建，保留两个 Space 的选中项。
 export function terminalAction(space) {
-  return space.active ? {space:space.id} : null;
+  return {space:space.id, focus:false};
 }

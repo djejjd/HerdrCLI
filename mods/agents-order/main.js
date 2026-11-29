@@ -516,7 +516,7 @@ export default class Agents extends View {
   }
 
   rowMenu(t, address) {
-    const agent = agents().find(a => a.address === address);
+    const agent = sidebarAgents(agents(), terminals(), panes(), spaces(), true).find(a => a.address === address);
     const item = (label, action) => div().id(label).px(8).py(6).text_size(12.5).cursor_pointer()
       .hover(el => el.bg(t.hover)).on_click(() => { closeOverlay(props().overlay); action(); }).child(label);
     return v_flex().p(4).bg(t.raised)
@@ -1001,13 +1001,16 @@ export default class Agents extends View {
       const isPinned = a.pinned;
       const pin = div()
         .id(`pin-${a.address}`)
+        .w(24).h(24).flex().items_center().justify_center()
+        .opacity(isPinned || this.hovered === a.address ? 1 : 0)
+        .when(shared('agents-order.motion') === true, el => el.transition('opacity',{duration:130,easing:'ease-out'}))
         .flex_none()
         .p(2)
         .rounded(4)
         .text_color(t.dim)
         .cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(isPinned ? "Unpin" : "Pin to the top")
+        .tooltip(isPinned ? "取消置顶" : "置顶")
         .on_click((_e, cx) => {
           cx.stop_propagation();
           run("terminal.pin", { terminal: a.address, pinned: !isPinned });
@@ -1015,7 +1018,7 @@ export default class Agents extends View {
           this.hovered = null;
           cx.notify();
         })
-        .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
+        .child(svg("mods/workspace-chrome/pin.svg").size(13));
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, pinned) the row names its space.
       const full = !unified && (byPriority || isPinned);
@@ -1039,11 +1042,11 @@ export default class Agents extends View {
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .when(unified, el => el.on_mouse_down("right", (_e,cx) => { cx.stop_propagation(); this.openRowMenu(a.address); }))
-        .when(!unified, el => el.on_hover((on, cx) => {
+        .on_hover((on, cx) => {
           if (on) this.hovered = a.address;
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
-        }))
+        })
         .when(this.drag?.address === a.address, el => el.opacity(0.35))
         .when(this.drag?.space === a.space && this.drag?.target === i && this.drag?.address !== a.address && !isPinned,
           el => el.border_1().border_color(t.accent))
@@ -1069,15 +1072,16 @@ export default class Agents extends View {
             this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
             cx.notify();
           })).child(pic)))
-        .when(unified, el => el.child(div().flex_1().min_w(0).truncate().font_semibold()
-          .tooltip([singleName, a.program?.name, a.address].filter(Boolean).join(' · ')).child(singleName)))
+        .when(unified, el => el.child(h_flex().flex_1().min_w(0).gap(4).items_center()
+          .child(div().min_w(0).truncate().font_semibold().tooltip([singleName, a.program?.name, a.address].filter(Boolean).join(' · ')).child(singleName))))
         .when(!unified, el => el.child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).when(!unified, el => el.max_w(full && more ? 120 : 200)).truncate().tooltip(name).text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`)))))
         .when(!unified && Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(!unified && this.hovered === a.address, el => el.child(this.renameButton(a.address, t)))
-        .when(!unified && this.hovered === a.address, el => el.child(pin))
+        .child(this.renameButton(a.address, t).opacity(this.hovered === a.address ? 1 : 0)
+          .when(shared("agents-order.motion") === true, el => el.transition("opacity", {duration:130,easing:"ease-out"})))
+        .child(pin)
         .when(!unified && !attention && (this.hovered !== a.address) && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
         .when(!unified || a.program?.agent !== false, el => el.child(this.hint(a)));
     };
@@ -1125,22 +1129,19 @@ export default class Agents extends View {
         a.address, geometry.stride + geometry.childCount(a) * 26,
       ]));
       const drag = this.drag?.space === g.members[0]?.space ? this.drag : null;
+      const ordinary = g.members.filter(a => !a.pinned);
+      const indices = new Map(ordinary.map((a,i) => [a.address,i]));
       const positions = projectedPositions(g.members, drag?.address, drag?.target, heights);
       let total = 0;
       for (const height of Object.values(heights)) total += height;
       return [v_flex().relative().w_full().h(total)
-        .children(g.members.map((a, i) => v_flex().id(`agent-block-${a.address}`)
+        .children(g.members.map(a => v_flex().id(`agent-block-${a.address}`)
           .absolute().left(0).right(0).top(positions.get(a.address)).h(heights[a.address])
-          .when(shared("agents-order.motion") === true, el => el.transition("top", {duration:150,easing:"ease-out"})).children(withKids(a, i, g.members))))];
+          .when(shared("agents-order.motion") === true, el => el.transition("top", {duration:190,easing:"ease-out"})).children(withKids(a, indices.get(a.address) ?? 0, a.pinned ? [] : ordinary))))];
     };
     const projects = spaces();
     const tree = unified ? sidebarIndex(projects,list,this.rowItems.byAddress,a => this.tree(all,a.address).map(k => k.t)) : null;
-    const projectAgents = members => {
-      return [
-      ...members.filter(a => a.pinned).flatMap((a,i) => withKids(a,i,[])),
-      ...groupRows({ id:"project", members:members.filter(a => !a.pinned) }),
-      ];
-    };
+    const projectAgents = members => groupRows({id:'project',members});
     const rows = unified && !collapsed ? sidebarRows(t,projects,[...machines(),...this.configuredMachines],tree,this,projectAgents) : collapsed
       ? list.flatMap(withKids)
       : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : groupRows(g))]);
