@@ -1,7 +1,7 @@
 import { terminalTitles, fitTabs, menuOrder, taskName, matches } from "./navigation.js";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, terminals, props, closeOverlay, setShared } from "herdr";
+import { agents, spaces, panes, run, openOverlay, theme, window, shared, layout, settings, terminals, props, closeOverlay, setShared } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -192,10 +192,13 @@ export default class Tabs extends View {
     }
     const pins = shared("compact.tabs.pins") ?? [];
     const descriptions = this.descriptions(tabs);
+    const pinnedTerminals = new Set(agents().filter(a => a.pinned).map(a => a.address));
+    for (const term of terminals()) if (term.labels?.["herdr.pinned"]) pinnedTerminals.add(term.address);
+    const pinnedTabs = new Set(panes().filter(p => pinnedTerminals.has(p.terminal)).map(p => p.tab));
     const widths = new Map(tabs.map(tab => {
       const { name, program } = descriptions.get(tab.id);
       const text = Array.from(name).reduce((px, c) => px + (c.codePointAt(0) > 255 ? 14 : 8), 0);
-      return [tab.id, 27 + (program?.icon ? 21 : 0) + (tab.active ? 19 : 0) + 19 + text];
+      return [tab.id, 27 + (pinnedTabs.has(tab.id) ? 19 : 0) + (program?.icon ? 21 : 0) + (tab.active ? 19 : 0) + 19 + text];
     }));
     const shown = fitTabs(tabs, pins, recent, widths, this.stripWidth);
     const hidden = tabs.filter(tab => !shown.includes(tab));
@@ -226,6 +229,7 @@ export default class Tabs extends View {
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "compact-tabs", kind: "popup", width: 160, props: { context: c.id } }); })
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().flex_1().min_w(0).truncate().tooltip(name).child(c.zoomed ? `${name} Z` : name))
+        .when(pinnedTabs.has(c.id), el => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.muted)))
         .child(h_flex().size(12).flex_none().items_center().justify_center().when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).when(shared("agents-order.motion") === true, icon => icon.spin(900))))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status]))))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));

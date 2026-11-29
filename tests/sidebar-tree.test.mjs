@@ -85,10 +85,16 @@ test('切换到分屏只放大一次，单窗和重复选择保持焦点', async
   assert.equal(needsSinglePane(split,'p2'),false);
 });
 
-test('仅当前 Space 显示创建动作，切换后目标跟随', async () => {
+test('在任意目标 Space 后台新建并保留焦点', async () => {
   const { terminalAction } = await import('../mods/agents-order/unified-sidebar-index.js');
-  for (const active of ['a','b']) {
-    const actions = ['a','b'].map(id => terminalAction({id,active:id === active})).filter(Boolean);
-    assert.deepEqual(actions, [{space:active}]);
+  for (const active of [true,false]) {
+    assert.deepEqual(terminalAction({id:'b',active}), {space:'b',focus:false});
   }
+});
+
+test('置顶和拖动共用坐标，拖动索引仅计算普通行', async () => {
+  const { projectedPositions } = await import('../mods/agents-order/order.js');
+  const rows = ['a','b','c'].map(address => ({address, space:'s', pinned:address === 'a'}));
+  const heights = {a:56,b:30,c:30};
+  assert.deepEqual([...projectedPositions(rows,'c',0,heights)], [['a',0],['c',56],['b',86]]);
 });

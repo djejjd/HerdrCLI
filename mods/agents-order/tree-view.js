@@ -1,7 +1,7 @@
 // 文件树按 Machine、Space、Agent 分层；单机布局省略机器行。
 import { div, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { run, openOverlay, spaces as liveSpaces } from 'herdr';
+import { run, openOverlay, shared, spaces as liveSpaces } from 'herdr';
 import { machineProjects, machineNames, machineAction, terminalAction, spaceMove } from './unified-sidebar-index.js';
 
 const keyOf = (type, id) => JSON.stringify([type,id]);
@@ -21,9 +21,15 @@ export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
     const members = tree.members.get(s.id) ?? [], count = tree.perSpace.get(s.id) ?? 0;
     const drag = view.spaceDrag;
     const mark = drag?.moved && drag.target === s.id;
-    const target = terminalAction(s);
+    const receipt = view.createReceipts?.get(s.id);
+    const created = receipt && s.tabs.some(tab => !receipt.has(tab.id));
     const header = row().id('project-' + s.id).h(26).rounded(4)
       .hover(el => el.bg(t.hover))
+      .on_hover((over,cx) => {
+        if (over) view.hoveredSpace = s.id;
+        else if (view.hoveredSpace === s.id) view.hoveredSpace = null;
+        cx.notify();
+      })
       .on_mouse_down('right',(_e,cx) => { cx.stop_propagation(); openOverlay({mod:'menu',kind:'popup',width:200,props:{tab:'space',target:{id:s.id,space:s.id}}}); })
       .child(lead().id('fold-' + s.id).when(members.length > 0, el => el.cursor_pointer()
         .on_click((_e,cx) => { cx.stop_propagation(); view.toggle(key,cx); }).child(chevron(open,t))))
@@ -36,10 +42,26 @@ export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
         .child(svg('mods/workspace-chrome/folder.svg').size(14).flex_none().text_color(t.muted))
         .child(div().truncate().font_semibold().text_size(12)
         .text_color(t.muted).tooltip(s.name).child(s.name)))
-      .when(Boolean(target), el => el.child(div().id('new-terminal-' + s.id).size(22).flex_none()
-        .flex().items_center().justify_center().rounded(4).cursor_pointer().text_color(t.muted)
-        .hover(style => style.bg(t.hover).text_color(t.foreground)).tooltip('在当前 Space 新建终端')
-        .on_click((_e,cx) => { cx.stop_propagation(); run('tab.new',target); }).child('+')))
+      .child(
+        h_flex().id('new-terminal-' + s.id).opacity(view.hoveredSpace === s.id && !view.spaceDrag ? 1 : 0)
+          .when(shared('agents-order.motion') === true, el => el.transition('opacity',{duration:130,easing:'ease-out'}))
+          .h_full().w(38).justify_center().flex_none().items_center()
+          .rounded(6).bg(t.raised).text_size(12).text_color(t.muted).cursor_pointer()
+          .hover(style => style.bg(t.selected).text_color(t.foreground)).active(style => style.bg(t.selected))
+          .tooltip('在此 Space 后台新建终端').on_mouse_down('left',(_e,cx) => cx.stop_propagation())
+          .on_click((_e,cx) => {
+            cx.stop_propagation();
+            if (view.hoveredSpace !== s.id || view.spaceDrag) return;
+            const before = new Set(s.tabs.map(tab => tab.id));
+            view.createReceipts ??= new Map();
+            view.createReceipts.set(s.id,before);
+            run('tab.new',terminalAction(s));
+            cx.timer.after(1500,cx => {
+              if (view.createReceipts.get(s.id) === before) view.createReceipts.delete(s.id);
+              cx.notify();
+            });
+            cx.notify();
+          }).child(svg('mods/workspace-chrome/' + (created ? 'check' : 'plus') + '.svg').size(14)))
       .when(!open && count > 0, el => el.child(countLabel(count,t)));
     const group = v_flex().id('space-group-' + s.id).relative().mt(6).flex_none()
       .on_mouse_move((e,cx) => {
@@ -84,8 +106,9 @@ export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
       view.machineMenu = !view.machineMenu;
       cx.notify();
     })).child((name ?? '本机') + (options.length > 1 ? ' ▾' : '')))
-    .child(div().id('machine-action').px(6).cursor_pointer().tooltip(action === '+' ? '新建工作区' : '机器设置')
-      .on_click(() => action === '+' ? run('space.new',{machine:name ?? ''}) : run('app.settings',{section:'machines'})).child(action)));
+    .child(h_flex().id('machine-action').h(26).px(8).gap(4).items_center().rounded(6).text_size(12).hover(el => el.bg(t.hover)).cursor_pointer().tooltip(action === '+' ? '新建工作区' : '机器设置')
+      .on_click(() => action === '+' ? run('space.new',{machine:name ?? ''}) : run('app.settings',{section:'machines'}))
+      .child(action === '+' ? svg('mods/workspace-chrome/plus.svg').size(14) : action)));
   if (view.machineMenu) {
     for (const option of options) rows.push(row().id(keyOf('machine',option)).cursor_pointer()
       .on_click((_e,cx) => {

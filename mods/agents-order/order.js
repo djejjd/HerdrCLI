@@ -65,7 +65,9 @@ export function dropIndex(y, centers) {
 
 // 预览只计算主行与展开子行的块顶点；不触碰 Space、pane 或 core 顺序。
 export function projectedPositions(members, address, target, heights) {
-  const ids = reorderGroup(members, address, target) ?? members.map(a => a.address);
+  const ordinary = members.filter(a => !a.pinned);
+  const ids = members.filter(a => a.pinned).map(a => a.address)
+    .concat(reorderGroup(ordinary, address, target) ?? ordinary.map(a => a.address));
   const positions = new Map();
   let top = 0;
   for (const id of ids) {
