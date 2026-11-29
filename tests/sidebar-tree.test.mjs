@@ -85,10 +85,10 @@ test('切换到分屏只放大一次，单窗和重复选择保持焦点', async
   assert.equal(needsSinglePane(split,'p2'),false);
 });
 
-test('在任意目标 Space 后台新建并保留焦点', async () => {
+test('在任意目标 Space 新建并聚焦 Shell', async () => {
   const { terminalAction } = await import('../mods/agents-order/unified-sidebar-index.js');
   for (const active of [true,false]) {
-    assert.deepEqual(terminalAction({id:'b',active}), {space:'b',focus:false});
+    assert.deepEqual(terminalAction({id:'b',active}), {space:'b',focus:true});
   }
 });
 
@@ -97,4 +97,13 @@ test('置顶和拖动共用坐标，拖动索引仅计算普通行', async () =>
   const rows = ['a','b','c'].map(address => ({address, space:'s', pinned:address === 'a'}));
   const heights = {a:56,b:30,c:30};
   assert.deepEqual([...projectedPositions(rows,'c',0,heights)], [['a',0],['c',56],['b',86]]);
+});
+
+test('本机按 ID 置顶，同名 Space 独立，取消后恢复原序', async () => {
+  const {machineProjects} = await import('../mods/agents-order/unified-sidebar-index.js');
+  const spaces = ['a','b','c','remote'].map(id => ({id, name:'项目', machine:id === 'remote' ? 'server' : null}));
+  const pins = new Set(['c','remote']);
+  assert.deepEqual(machineProjects(spaces,null,pins).map(s => s.id), ['c','a','b']);
+  pins.delete('c');
+  assert.deepEqual(machineProjects(spaces,null,pins).map(s => s.id), ['a','b','c']);
 });
