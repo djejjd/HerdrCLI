@@ -1,5 +1,7 @@
 import {showFooter} from './sidebar-policy.js';
-import {toggleWidth,visibleChildren} from './sidebar-policy.js';
+import {attentionCount} from './todo.js';
+import {find,narrow,toggleSidebar} from "./sidebar-toggle.js";
+import {visibleChildren} from './sidebar-policy.js';
 import { childRows, childReadTargets, updateChildPackets, childPacketFor } from './harness-kids.js';
 import { sidebarIndex, sidebarAgents, needsSinglePane } from "./unified-sidebar-index.js";
 import { sidebarRows } from "./tree-view.js";
@@ -16,38 +18,6 @@ import { displayName, validateName, validateEdit, tabSyncPlan, commitName, focus
 
 const TAB_ECHOES = "agents.rename.pendingTabEchoes";
 const warnTabSync = () => notify({title:"任务名已保存", body:"标签页名称未同步", level:"warning"});
-
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-// The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
-function toggleSidebar() {
-  const tree = layout();
-  const bar = find(tree,'sidebar');
-  if (find(tree,'brand')?.content?.props?.widthPolicy && bar) {
-    const width = bar.size?.px ?? 268;
-    const rail = herdrWindow()?.platform === 'macos' ? 76 : 44;
-    const next = toggleWidth(width,shared('sidebar.width'),rail);
-    if (width >= 160) setShared('sidebar.width',width);
-    const replacement = {...bar,min:next.min,max:next.px === rail ? rail : 480,size:{px:next.px},resizable:next.px !== rail};
-    run('layout.set',{layout:{...tree,children:tree.children.map(n => n.id === 'sidebar' ? replacement : n)}});
-    return;
-  }
-  const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : herdrWindow()?.platform === "macos" ? 76 : 44 });
-}
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 
@@ -888,6 +858,11 @@ export default class Agents extends View {
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
     const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
+    if (props()?.tree) {
+      const count = this.todoState.kind === 'ready'
+        ? attentionCount(this.todoState.items, spaces().map(s => s.id), all) : null;
+      if (shared('sidebar.attentionCount') !== count) setShared('sidebar.attentionCount',count);
+    }
     this.rowItems = groupRowItems(this.todoState.items ?? [], new Set([...list.map(a => a.address), ...nested]), this.todoVerified);
     list = list.filter((a) => a.pinned || !nested.has(a.address));
     const tabCounts = new Map();
