@@ -82,12 +82,6 @@
       "resizable": false,
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
-          "size": { "px": 36 },
-          "content": { "mod": "compact-tabs" }
-        },
-        {
           "id": "work-body",
           "type": "row",
           "padding": 8,
