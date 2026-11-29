@@ -44,9 +44,11 @@ test('无会话时按来源展示账户余额及订阅，不串入会话费用',
   assert.equal(nextReading({sessionId:'old',complete:true},overview),overview);
 });
 
-test('小于一美分的会话账单保留金额',()=>{
-  assert.equal(feeRows({amount:0.0007769999999999999},null)[0],'$0.000777');
-  assert.equal(feeRows({amount:0.001374},null)[0],'$0.001374');
+test('会话费用按累计值统一显示两位小数',()=>{
+  assert.equal(feeRows({amount:0.0007769999999999999},null)[0],'$0.00');
+  assert.equal(feeRows({amount:0.009891},null)[0],'$0.01');
+  assert.equal(feeRows({amount:1},null)[0],'$1.00');
+  assert.equal(feeRows({amount:0.001374},null)[0],'$0.00');
 });
 
 test('会话金额已到但账户未绑定时保留带来源读数',async()=>{
