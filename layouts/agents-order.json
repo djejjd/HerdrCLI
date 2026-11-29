@@ -104,14 +104,6 @@
                   "focus": {
                     "width": 1,
                     "color": "accent"
-                  },
-                  "header": {
-                    "content": {
-                      "mod": "pane-grid"
-                    },
-                    "height": 46,
-                    "position": "bottom",
-                    "reveal": "always"
                   }
                 }
               }

@@ -8,7 +8,7 @@ const run = promisify(execFile);
 const reader = fileURLToPath(new URL('../session-footer/read.mjs', import.meta.url));
 const quota = fetch('http://127.0.0.1:3425/v1/magpie/quotas?kept=1',{signal:AbortSignal.timeout(2600),redirect:'error'})
   .then(response => response.ok ? response.json() : null).then(result => Array.isArray(result?.data) ? result.data : []).catch(() => []);
-const routeRead = run(process.execPath,[reader,process.argv[2],'fee'],{timeout:10000})
+const routeRead = run(process.execPath,[reader,process.argv[2],'fee',process.argv[4] ?? '',process.argv[3]],{timeout:10000})
   .then(({stdout}) => JSON.parse(stdout)).catch(() => ({}));
 const [cards,{route,reason}] = await Promise.all([quota,routeRead]);
 const account = quotaSelection(cards ?? [], route?.provider, route?.account).current;

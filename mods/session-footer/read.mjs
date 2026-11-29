@@ -98,9 +98,10 @@ async function verifiedIdentity() {
 }
 
 async function readRoute() {
-  if (!/^t[a-z0-9]+$/i.test(address ?? '')) return null;
+  const direct = process.argv[4] === 'native' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(address);
+  if (!direct && !/^t[a-z0-9]+$/i.test(address ?? '')) return null;
   try {
-    const identity = await verifiedIdentity();
+    const identity = direct ? {sessionId:address,program:process.argv[5]} : await verifiedIdentity();
     if (!identity?.sessionId) return null;
     const resultRoute = await get('route?' + new URLSearchParams({session:identity.sessionId})).catch(() => null);
     const model = identity.program === 'omp' ? await ompModel(identity.sessionId).catch(() => null) : identity.model;
