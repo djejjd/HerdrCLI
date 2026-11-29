@@ -104,6 +104,14 @@
                   "focus": {
                     "width": 1,
                     "color": "accent"
+                  },
+                  "header": {
+                    "content": {
+                      "mod": "pane-grid"
+                    },
+                    "height": 46,
+                    "position": "bottom",
+                    "reveal": "always"
                   }
                 }
               }
@@ -142,16 +150,6 @@
               ]
             }
           ]
-        },
-        {
-          "id": "status",
-          "type": "block",
-          "size": {
-            "px": 28
-          },
-          "content": {
-            "mod": "session-footer"
-          }
         }
       ]
     }

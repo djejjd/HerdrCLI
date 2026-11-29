@@ -5,7 +5,7 @@ import {showFooter} from './fee.js';
 import {modelReadingKey,quotaSelection,resetLabel} from './model.js';
 import {summary} from './summary.js';
 
-const cacheKey = term => term && JSON.stringify([modelReadingKey(term),term.created_ms,term.labels?.['workbench.footer.binding'] ?? '']);
+const cacheKey = term => term && JSON.stringify([term.address,modelReadingKey(term),term.created_ms,term.labels?.['workbench.footer.binding'] ?? '']);
 const selectedAddress = () => focused()?.shown ?? focused()?.terminal;
 
 export default class Footer extends View {
@@ -13,6 +13,7 @@ export default class Footer extends View {
     this.handle = cx.focus_handle();
     if (props()?.details) { this.handle.focus(); return; }
     this.cards = [];
+    this.reasons = new Map();
     this.pending = new Set();
     this.next = new Map();
     try { this.routes = new Map(JSON.parse(localStorage.getItem('fee.sessions.v1') || '[]')); }
@@ -30,9 +31,12 @@ export default class Footer extends View {
       try {
         const result = await exec('node',[appHome()+'/mods/session-footer/read.mjs',address,address==='quota'?'quota':'fee'],{timeout:14000});
         if (this.closed || result.code !== 0) return;
-        const {cards,route} = JSON.parse(result.stdout);
+        const {cards,route,reason} = JSON.parse(result.stdout);
         if (address==='quota') { if (cards) this.cards=cards; return; }
-        if (!route?.sessionId || !route.bill) return;
+        this.reasons.set(key,reason);
+        if (!route?.sessionId) return;
+        const previous=this.routes.get(key);
+        if (!route.bill && previous?.sessionId===route.sessionId && previous.bill) return;
         this.routes.delete(key);
         this.routes.set(key,route);
         if (this.routes.size>64) this.routes.delete(this.routes.keys().next().value);
@@ -45,7 +49,7 @@ export default class Footer extends View {
   refresh(cx) {
     const all=terminals(), address=selectedAddress();
     const current=all.find(term=>term.address===address);
-    const visible=showFooter(address,agents(),current?.foreground?.name);
+    const visible=!!current?.labels?.['workbench.child.kind'] || showFooter(address,agents(),current?.foreground?.name);
     if (shared('layout') !== 'agents-order' && visible!==this.visible) {this.visible=visible; run(visible?'layout.show':'layout.hide',{id:'status'});}
     if (visible && current) this.load(cx,address,cacheKey(current),15000);
     this.load(cx,'quota','quota',30000);
@@ -61,7 +65,8 @@ export default class Footer extends View {
     const colors=theme();
     const panel=v_flex().w(240).p(12).gap(8).rounded(8).bg(colors.popover).text_size(13).text_color(colors.foreground);
     const line=(label,value)=>h_flex().gap(12).items_center().child(div().flex_1().text_color(colors.muted).child(label)).child(div().min_w(64).font_family('Menlo').child(value));
-    panel.child(line('本会话',data.fee.replace(/^本会话 /,'')));
+    if (data.reason) panel.child(div().child(data.reason));
+    panel.child(line(data.subscription?'订阅':'本会话',data.fee));
     const amounts=(data.bill?.children || []).map(child=>child.amount).filter(Number.isFinite);
     if (amounts.length) panel.child(line('其中子 Agent','$'+amounts.reduce((sum,value)=>sum+value,0).toFixed(2)));
     if (data.bill?.pending) panel.child(div().child('还有 '+data.bill.pending+' 笔费用待计入'));
@@ -76,17 +81,21 @@ export default class Footer extends View {
   render() {
     if (props()?.details) return this.detail(props().details);
     const term=terminals().find(item=>item.address===selectedAddress());
-    const route=this.routes.get(cacheKey(term));
+    const key=cacheKey(term);
+    const route=this.routes.get(key);
     const account=quotaSelection(this.cards,route?.provider,route?.account).current;
     const card=route?.keyCard ?? (account?.kind==='subscription' ? account : null);
-    const data={...summary(route?.bill,card),bill:route?.bill};
+    const loading=!!term && (!this.next.has(key) || this.pending.has(key));
+    const data={...summary(route?.bill,card,loading),bill:route?.bill};
+    data.reason=this.reasons.get(key) || (data.line==='…'?'正在读取':data.line==='待关联'?'暂时没有可用读数':'');
     const colors=theme();
     const row=h_flex().size_full().px(14).gap(8).items_center().text_size(12).bg(colors.chrome).text_color(colors.muted);
     row.child(div().truncate().child(route?.model || term?.report?.model || ''));
-    if (term?.labels?.['workbench.child.kind']) return row;
-    if (!data.line) return row;
+    const values=h_flex().gap(8).items_center();
+    (data.parts.length ? data.parts : [data.line]).forEach((part,index)=>
+      values.child(div().text_color(index ? colors.muted : colors.foreground).child(part)));
     const trigger=div().id('session-cost').rounded(4).px(5).tab_stop(true).tab_index(0)
-      .cursor_pointer().tooltip('查看费用').hover(style=>style.bg(colors.selected)).child(data.line);
+      .cursor_pointer().tooltip('查看费用').hover(style=>style.bg(colors.selected)).child(values);
     return row.child(Popover.new('session-fee-popover').anchor('bottom_left').trigger(trigger).content(this.detail(data)));
   }
 }

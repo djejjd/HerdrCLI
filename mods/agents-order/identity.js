@@ -15,3 +15,10 @@ export function selectedIdentity(records,pids) {
   const ids=[...new Set(matches.map(r=>r.sessionId))];
   return ids.length===1?ids[0]:null;
 }
+
+// 只接受前台进程打开的候选中唯一的用户主线程。
+export function primaryThreadQuery(ids) {
+  if (!ids.length || !ids.every(id=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))) throw new Error('Invalid thread id');
+  const candidates=ids.map(id=>`'${id}'`).join(',');
+  return `SELECT min(id) FROM threads WHERE id IN (${candidates}) AND (thread_source='user' OR (thread_source IS NULL AND source='cli')) HAVING count(*)=1;`;
+}

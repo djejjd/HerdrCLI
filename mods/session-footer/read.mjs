@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { boundSession, codexSessionQuery, modelRoute } from './model.js';
 
+import { footerThreadName } from './client-thread.js';
 import { familyCost, latestBillingKey } from './fee.js';
 
 async function keyBalance(csv,session) {
@@ -71,6 +72,18 @@ async function codexIdentity() {
   const {stdout} = await execute('sqlite3', ['-readonly', '-json', join(root, 'logs_2.sqlite'), sql], {timeout:1500});
   const records = JSON.parse(stdout || '[]');
   if (records.length === 1) return {...records[0],program:'codex'};
+  if (records.length === 0) {
+    const screen = await execute('hc',['read',address],{timeout:1200,maxBuffer:512*1024});
+    const cwd = terminal.foreground.cwd;
+    const name = footerThreadName(screen.stdout,cwd,homedir());
+    if (name) {
+      const quote = text => "'"+text.replaceAll("'","''")+"'";
+      const sql = `SELECT id AS sessionId,model FROM threads WHERE cwd=${quote(cwd)} AND name=${quote(name)} AND (thread_source='user' OR (thread_source IS NULL AND source='cli')) LIMIT 2`;
+      const result = await execute('sqlite3',['-readonly','-json',join(root,'state_5.sqlite'),sql],{timeout:1000});
+      const matches = JSON.parse(result.stdout || '[]');
+      if (matches.length === 1) return {...matches[0],program:'codex'};
+    }
+  }
   const sessionId = records.length === 0 && boundSession(terminal, started);
   return sessionId ? {sessionId,program:'codex'} : null;
 }
@@ -91,8 +104,7 @@ async function readRoute() {
     if (!identity?.sessionId) return null;
     const resultRoute = await get('route?' + new URLSearchParams({session:identity.sessionId})).catch(() => null);
     const model = identity.program === 'omp' ? await ompModel(identity.sessionId).catch(() => null) : identity.model;
-    const route = modelRoute(model, resultRoute?.route);
-    if (!route) return null;
+    const route = modelRoute(model, resultRoute?.route) ?? {};
     try {
       const {stdout} = await execute('magpie', ['usage','--csv','all'], {timeout:3500,maxBuffer:16*1024*1024});
       let children = [], partial = false;
@@ -123,9 +135,9 @@ async function readRoute() {
         } catch { partial = true; }
       }
       return {...route,sessionId:identity.sessionId,keyCard:await keyBalance(stdout,identity.sessionId),bill:{...familyCost(stdout,identity.sessionId,children),partial}};
-    } catch { return {...route, cost:null}; }
+    } catch { return {...route,sessionId:identity.sessionId,bill:null}; }
   } catch { return null; }
 }
 
 const [quota, route] = await Promise.all([process.argv[3]==='fee' ? null : get('quotas?kept=1').catch(() => null), address==='quota' ? null : readRoute()]);
-console.log(JSON.stringify({cards:Array.isArray(quota?.data) ? quota.data : null, route}));
+console.log(JSON.stringify({cards:Array.isArray(quota?.data) ? quota.data : null, route,reason:route ? (route.bill ? null : '账单暂不可用') : '无法核实当前会话'}));
