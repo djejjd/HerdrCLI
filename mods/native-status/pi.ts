@@ -4,6 +4,13 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {visibleWidth,truncateToWidth} from '@earendil-works/pi-tui';
+// 依据当前分支的压缩事件补充状态；取得精确比例后交回通用格式化器。
+export function piContextFields(percent, manager, rows) {
+  if (Number.isFinite(percent)) return rows;
+  return manager.getBranch().some(entry => entry.type === 'compaction')
+    ? ['上下文已压缩', ...rows] : rows;
+}
+
 export default function activate(pi) {
   pi.on('session_start',async (_event,ctx)=>{
     const {compactLine}=await import(pathToFileURL(join(homedir(),'.config/herdr-app/mods/native-status/line.mjs')).href);
@@ -22,7 +29,7 @@ export default function activate(pi) {
           });
         }
         const pct=ctx.getContextUsage()?.percent;
-        const text=compactLine({model:ctx.model?.name??ctx.model?.id,mode:[ctx.model?.provider,ctx.thinkingLevel].filter(Boolean).join(' '),cwd:ctx.cwd,percent:pct},rows,width,visibleWidth);
+        const text=compactLine({model:ctx.model?.name??ctx.model?.id,mode:[ctx.model?.provider,ctx.thinkingLevel].filter(Boolean).join(' '),cwd:ctx.cwd,percent:pct},piContextFields(pct, ctx.sessionManager, rows),width,visibleWidth);
         return [truncateToWidth(theme.fg('muted',text),width)];
       }};
     });
