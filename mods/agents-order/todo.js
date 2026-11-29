@@ -421,6 +421,15 @@ export function attentionText(agent) {
 }
 
 // 只把可归属到可见 Agent 树的事项放回行内；其余项保留统一入口。
+export function attentionCount(items, spaceIds, terminals) {
+  const spaces = new Set(spaceIds);
+  const addresses = new Set(terminals.filter(t => spaces.has(t.space)).map(t => t.address));
+  const pending = items.filter(item => !item.readOnly && !item.done &&
+    ['needs_user','review'].includes(item.displayState) &&
+    (spaces.has(item.source?.space) || addresses.has(item.source?.terminal)));
+  return new Set(pending.map(item => item.id)).size;
+}
+
 export function groupRowItems(items, addresses, verified = {}) {
   const byAddress = new Map(), unlinked = [];
   for (const item of items) {

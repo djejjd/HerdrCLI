@@ -1,27 +1,8 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout } from "herdr";
+import { theme, run, props, window, shared, setShared, updates, openOverlay, closeOverlay, layout } from "herdr";
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-// The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
-function toggleSidebar() {
-  const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
-}
+import {find,narrow,toggleSidebar} from './sidebar-toggle.js';
 
 export default class WorkspaceChrome extends View {
   button(id, label, action) {
@@ -32,6 +13,13 @@ export default class WorkspaceChrome extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
+    if (props()?.settingsMenu) {
+      const entry = (id,label,action) => div().id(id).h(28).px(8).rounded(4).flex().items_center()
+        .cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => { closeOverlay(props().overlay); action(); }).child(label);
+      return v_flex().size_full().p(4).bg(t.chrome).text_color(t.foreground)
+        .child(entry('app-settings','应用设置',() => run('app.settings')))
+        .child(entry('add-machine','添加机器',() => run('mod.open',{name:'machine-add'})));
+    }
     if (props()?.footer) {
       const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
         .when(collapsed, el => el.relative().w(32).px(0).justify_center().tooltip(label))
@@ -39,6 +27,18 @@ export default class WorkspaceChrome extends View {
         .on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14))
         .when(!collapsed, el => el.child(label));
       const ready = div().size(6).rounded_full().bg(t.accent);
+      if (find(layout(),'agents')?.content?.props?.tree) {
+        const count = shared('sidebar.attentionCount');
+        const label = Number.isInteger(count) ? String(count) : '—';
+        return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(collapsed ? 0 : 8).pt(4)
+          .when(collapsed,el => el.items_center()).text_size(13)
+          .child(h_flex().h(28).px(collapsed ? 0 : 8).gap(collapsed ? 3 : 9).items_center()
+            .text_color(count > 0 ? t.foreground : t.dim).tooltip('待你处理 ' + label)
+            .child(svg('mods/workspace-chrome/clock.svg').size(14))
+            .when(!collapsed,el => el.child('待你处理')).child(label))
+          .child(row('settings','settings','设置',false,() => openOverlay({mod:'workspace-chrome',kind:'popup',width:152,height:68,props:{settingsMenu:true}}))
+            .when(Boolean(updates().app.ready),el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)));
+      }
       return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
         .when(collapsed, el => el.px(0).items_center())
         .child(row("settings", "settings", "Settings", false, () => run("app.settings"))
