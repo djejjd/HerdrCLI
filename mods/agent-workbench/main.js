@@ -211,6 +211,7 @@ export default class Workbench extends View {
         if(lock.code!==0){this.error='另一窗口正在恢复此会话';return;}locked=true;
         if(['replaced','restored'].includes((shared(HISTORY)??{})[record.id??record.address]?.state)){this.error='此记录已经处理，请刷新查看';return;}
         if(record.program==='opencode'&&!record.machine)argv=['node',appHome()+'/mods/agent-workbench/opencode-launch.mjs',...argv.slice(1)];
+        if(!record.machine && ['codex','claude','dsh-tui'].includes(record.program))argv=[appHome()+'/mods/native-status/bin/'+record.program,...argv.slice(1)];
         replacement=(await createConversation(exec,{space:record.space,spaceName:spaces().some(s=>s.id===record.space)?undefined:record.spaceName,machine:record.machine,name:record.name,folder:record.cwd,argv})).terminal;
         let verified=false;
         for(let i=0;i<20&&!verified;i++) {
@@ -241,6 +242,7 @@ export default class Workbench extends View {
         if(lock.code!==0){this.error='另一窗口正在处理此会话';return;}locked=true;
         if(['replaced','restored'].includes((shared(HISTORY)??{})[record.id??record.address]?.state)){this.error='此记录已经处理，请刷新查看';return;}
         let argv=LAUNCH[record.program]; if(record.program==='opencode'&&!record.machine)argv=['node',appHome()+'/mods/agent-workbench/opencode-launch.mjs']; if(!argv)throw new Error('不支持');
+        if(!record.machine && ['codex','claude','dsh-tui'].includes(record.program))argv=[appHome()+'/mods/native-status/bin/'+record.program,...argv.slice(1)];
         const created=await createConversation(exec,{space:record.space,spaceName:spaces().some(s=>s.id===record.space)?undefined:record.spaceName,machine:record.machine,name:record.name,folder:record.cwd,argv});
         this.last={...this.last,[record.id??record.address]:{...record,state:'replaced'}};setShared(HISTORY,this.last);
         try {await this.label(created.terminal,{'workbench.name':record.name});}
