@@ -8,7 +8,8 @@ test('订阅读数保留金额、余额、两个剩余窗口及零值', () => {
   const card = {kind:'subscription', windows:[{name:'7 days',remaining:46},{name:'5 hours',remaining:0}]};
   assert.deepEqual(feeRows({amount:0,partial:true},card,{balance:'$8.20'}), ['≥$0.00 · 余 $8.20','5h 余 0% · 周余 46%']);
   assert.deepEqual(feeRows(null,card), ['订阅已含','5h 余 0% · 周余 46%']);
-  assert.deepEqual(feeRows(null,null,{balance:0}), ['—','余 0']);
+  assert.deepEqual(feeRows(null,{windows:card.windows}),['','5h 余 0% · 周余 46%']);
+  assert.deepEqual(feeRows(null,null,{balance:0}), ['','余 0']);
 });
 test('上下文已用优先，剩余可换算，未知保留空值', () => {
   assert.equal(contextUsed({used_percentage:0}),0);
