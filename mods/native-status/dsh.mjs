@@ -19,7 +19,7 @@ export function apply(ctx){
       if(id!==lastId)return;
       next=Date.now()+2000;
       try{const result=JSON.parse(out);const text=result?.billing?.filter(Boolean).join(' · ');
-        if(!error&&text&&text!==previous){const parts=text.split(' · ');for(let i=0;i<4;i++)ctx.tuiStatus.setField('herdr-fee-'+i,parts[i],{slot:'left-tail',maxCells:32});previous=text;}
+        if(!error&&text&&text!==previous){const parts=result.billing.filter(Boolean);for(let i=0;i<4;i++)ctx.tuiStatus.setField('herdr-fee-'+i,parts[i],{slot:'left-tail',maxCells:32});previous=text;}
         if(result?.complete)next=Date.now()+10000;
       }catch{}
     });
