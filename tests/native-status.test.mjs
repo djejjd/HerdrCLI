@@ -53,3 +53,12 @@ test('DSH 只关联当前响应和 DSH 来源的成功账单',async()=>{
   const csv='session,agent,response_id,status,cost_usd\n,dsh,match,200,0.001906\n,kimi,match,200,7\nother,dsh,match,200,3\n,dsh,unknown,200,4';
   assert.equal(familyCost(csv,'current',[],new Set(['match']),'dsh-tui').amount,0.001906);
 });
+
+test('余额去重以当前可见的完整来源为准',async()=>{
+  const {compactLine}=await import('../mods/native-status/line.mjs');
+  const rows=['codex-20x 余 $3','codex 5h 余 99%'];
+  const state={model:'Astra · codex_20x',mode:'magpie low'};
+  assert.equal(line(state,rows),'Astra · codex_20x · magpie low · 余 $3 · codex 5h 余 99%');
+  assert.match(compactLine(state,rows,22,s=>s.length),/codex-20x/);
+  assert.match(line({model:'codex_20x_other'},rows),/codex-20x 余/);
+});
