@@ -98,3 +98,12 @@ test('置顶和拖动共用坐标，拖动索引仅计算普通行', async () =>
   const heights = {a:56,b:30,c:30};
   assert.deepEqual([...projectedPositions(rows,'c',0,heights)], [['a',0],['c',56],['b',86]]);
 });
+
+test('本机按 ID 置顶，同名 Space 独立，取消后恢复原序', async () => {
+  const {machineProjects} = await import('../mods/agents-order/unified-sidebar-index.js');
+  const spaces = ['a','b','c','remote'].map(id => ({id, name:'项目', machine:id === 'remote' ? 'server' : null}));
+  const pins = new Set(['c','remote']);
+  assert.deepEqual(machineProjects(spaces,null,pins).map(s => s.id), ['c','a','b']);
+  pins.delete('c');
+  assert.deepEqual(machineProjects(spaces,null,pins).map(s => s.id), ['a','b','c']);
+});

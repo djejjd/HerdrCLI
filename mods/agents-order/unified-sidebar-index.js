@@ -64,8 +64,10 @@ export function machineAction(name, machines) {
 }
 
 // 项目在当前机器下直接成为树的第一层。
-export function machineProjects(spaces, machine) {
-  return spaces.filter(space => (space.machine ?? null) === machine);
+export function machineProjects(spaces, machine, pins) {
+  const projects = spaces.filter(space => (space.machine ?? null) === machine);
+  if (pins?.size) projects.sort((a,b) => Number(pins.has(b.id)) - Number(pins.has(a.id)));
+  return projects;
 }
 
 // 仅在目标所在标签存在多个窗格时放大，避免重复点击解除放大。

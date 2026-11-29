@@ -127,6 +127,8 @@ export default class Agents extends View {
       return;
     }
     this.folded = new Set();
+    try { this.spacePins = new Set(JSON.parse(localStorage.getItem("sidebar.spacePins") ?? "[]")); }
+    catch { this.spacePins = new Set(); }
     this.configuredMachines = [];
     if (props()?.tree && !checking()) {
       this.refreshChildRows(cx);
