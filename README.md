@@ -13,6 +13,8 @@ HerdrCLI 为 [Herdr 桌面端](https://herdr.dev/) 提供 `agents-order` 多 Age
 
 在 macOS 上安装并打开 Herdr，确认终端可运行 `herdr-app`、`git` 和 `rsync`。已有自定义配置时，先按[安装与恢复说明](docs/operations/restore-layout.md)备份。
 
+侧栏读取任务历史、校验待办来源会话时需要 Node.js（`node`），读取 Codex 子会话时需要 Python 3（`python3`）。
+
 ```bash
 git clone https://github.com/djejjd/HerdrCLI.git
 cd HerdrCLI
