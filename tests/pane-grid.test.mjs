@@ -55,3 +55,20 @@ test('会话金额已到但账户未绑定时保留带来源读数',async()=>{
   const {withAccountOverview}=await import('../mods/session-footer/grid-readings.js');
   assert.deepEqual(withAccountOverview(['$0.001374',''],{billing:['key 余 $3','codex 5h 余 80%']}),['$0.001374','key 余 $3 · codex 5h 余 80%']);
 });
+
+test('Pi 和 Claude 原生状态行只引用当前路由唯一匹配的额度', async () => {
+  const {fallbackOverview} = await import('../mods/session-footer/grid-readings.js');
+  const cards = [{provider:'minimax-code',balance:123},
+    {provider:'codex',windows:[{name:'5 hours',remaining:94}]}];
+  for (const program of ['pi','claude']) {
+    const read = (route, all = cards) => fallbackOverview(all, program, 'native', route);
+    const route = {sessionId:'s',provider:'openai'};
+    assert.deepEqual(read(route).billing, ['codex 5h 余 94%', '']);
+    assert.equal(read(null), null);
+    assert.equal(read({...route, account:'other'}), null);
+    assert.equal(read(route, [...cards, cards[1]]), null);
+    assert.deepEqual(read({...route,provider:'minimax-code'}).billing,['minimax-code 余 123','']);
+  }
+  assert.deepEqual(fallbackOverview(cards,'codex','native',null).billing,
+    ['minimax-code 余 123','codex 5h 余 94%']);
+});

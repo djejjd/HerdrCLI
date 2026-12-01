@@ -1,5 +1,5 @@
 // 账单与订阅额度分别读取，保留真实零值。
-import {quotaReadings} from './model.js';
+import {quotaReadings, quotaSelection} from './model.js';
 
 export function feeRows(bill, account, keyCard) {
   const readings = quotaReadings(account ?? {});
@@ -38,4 +38,13 @@ export function accountOverview(cards, program) {
 export function withAccountOverview(billing, overview) {
   if (!billing[0] || billing[1] || !overview) return billing;
   return [billing[0], overview.billing.filter(Boolean).join(' · ')];
+}
+
+// Pi 与 Claude 的原生输入框只引用当前会话路由能唯一定位的额度卡。
+export function fallbackOverview(cards, program, mode, route) {
+  if (mode !== 'native' || !['pi', 'claude'].includes(program)) return accountOverview(cards, program);
+  if (!route?.sessionId) return null;
+  const {current, reference} = quotaSelection(cards, route.provider, route.account);
+  const card = current ?? reference;
+  return card ? accountOverview([card], program) : null;
 }

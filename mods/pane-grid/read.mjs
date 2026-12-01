@@ -3,7 +3,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {quotaSelection, quotaReadings, resetLabel} from '../session-footer/model.js';
-import {accountOverview,feeRows,withAccountOverview} from '../session-footer/grid-readings.js';
+import {fallbackOverview,feeRows,withAccountOverview} from '../session-footer/grid-readings.js';
 const run = promisify(execFile);
 const reader = fileURLToPath(new URL('../session-footer/read.mjs', import.meta.url));
 const quota = fetch('http://127.0.0.1:3425/v1/magpie/quotas?kept=1',{signal:AbortSignal.timeout(2600),redirect:'error'})
@@ -20,7 +20,7 @@ const details = [...new Set([account, route?.keyCard].filter(Boolean))].flatMap(
 if (route?.bill?.pending) details.push(`${route.bill.pending} 笔待计入`);
 if (route?.bill?.partial) details.push('部分费用待核对');
 if (reason) details.push(reason);
-const overview = accountOverview(cards,process.argv[3]);
+const overview = fallbackOverview(cards,process.argv[3],process.argv[4],route);
 const session = {sessionId:route?.sessionId, complete:Boolean(route?.sessionId && billing[0] && billing[1] && !reason), model:route?.model, billing, details};
 if (!account && !route?.keyCard) session.billing = withAccountOverview(session.billing,overview);
 const accountOnly = !route?.sessionId || !session.billing.some(Boolean);

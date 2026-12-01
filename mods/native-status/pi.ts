@@ -22,7 +22,7 @@ export default function activate(pi) {
           execFile(process.execPath,[join(homedir(),'.config/herdr-app/mods/pane-grid/read.mjs'),ctx.sessionManager.getSessionId(),'pi','native'],{timeout:12000},(err,out)=>{
             if(closed)return;
             let complete=false;
-            try {if(!err){const data=JSON.parse(out);rows=data?.billing??rows;complete=data?.complete;}} catch {}
+            try {if(!err){const data=JSON.parse(out);rows=data?.billing??[];complete=data?.complete;}} catch {}
             pending=false;
             timer=setTimeout(()=>{timer=undefined;tui.requestRender();},complete?10000:1500);
             tui.requestRender();
