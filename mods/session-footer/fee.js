@@ -65,7 +65,7 @@ export function familyCost(text,root,children,responseIds,program) {
   return {amount:total,pending,main:groups.get(root),children:[...groups.values()].slice(1)};
 }
 
-export function latestBillingKey(text,session,responseIds,program) {
+export function latestBillingUsage(text,session,responseIds,program) {
   const records=csvRecords(text);
   const header=records.next().value ?? [];
   const index=Object.fromEntries(header.map((field,position)=>[field,position]));
@@ -76,7 +76,13 @@ export function latestBillingKey(text,session,responseIds,program) {
     if (!Number.isFinite(time) || time<latest) continue;
     latest=time;
     const id=row[index.provider_key_id];
-    result=/^[a-f0-9]{10}$/i.test(id) ? {provider:row[index.provider],id} : null;
+    result={time, provider:row[index.provider], model:row[index.requested_model] || row[index.model],
+      account:row[index.provider_account], keyId:id};
   }
   return result;
+}
+
+export function latestBillingKey(text,session,responseIds,program) {
+  const usage=latestBillingUsage(text,session,responseIds,program);
+  return /^[a-f0-9]{10}$/i.test(usage?.keyId ?? '') ? {provider:usage.provider,id:usage.keyId} : null;
 }

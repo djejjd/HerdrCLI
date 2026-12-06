@@ -9,15 +9,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { boundSession, codexSessionQuery, modelRoute } from './model.js';
 
 import { footerThreadName } from './client-thread.js';
-import { familyCost, latestBillingKey } from './fee.js';
+import { familyCost, latestBillingKey, latestBillingUsage } from './fee.js';
+
+async function matchesKey(usage) {
+  if (!usage?.id) return false;
+  try {
+    const config=JSON.parse(await readFile(join(homedir(),'.config/magpie/providers.json'),'utf8'));
+    const provider=config.providers.find(item=>item.id===usage.provider);
+    return typeof provider?.key==='string' && createHash('sha256').update(provider.key).digest('hex').slice(0,10)===usage.id;
+  } catch {return false;}
+}
 
 async function keyBalance(csv,session,responseIds,program) {
   const usage=latestBillingKey(csv,session,responseIds,program);
   if (!usage) return null;
   try {
-    const config=JSON.parse(await readFile(join(homedir(),'.config/magpie/providers.json'),'utf8'));
-    const provider=config.providers.find(item=>item.id===usage.provider);
-    if (typeof provider?.key!=='string' || createHash('sha256').update(provider.key).digest('hex').slice(0,10)!==usage.id) return null;
+    if (!await matchesKey(usage)) return null;
     const quota=await get('quotas?kept=1');
     const matches=quota.data.filter(card=>card.kind==='balance' && card.provider===usage.provider && !card.user && !card.error && card.balance!=null);
     return matches.length===1 ? {balance:matches[0].balance,kind:'balance'} : null;
@@ -154,6 +161,12 @@ async function readRoute() {
     const route = modelRoute(model, resultRoute?.route) ?? {};
     try {
       const {stdout} = await execute('magpie', ['usage','--csv','all'], {timeout:3500,maxBuffer:16*1024*1024});
+      const responseIds = identity.program === 'kimi' ? await kimiResponses(identity.sessionId) : identity.program === 'dsh-tui' ? await dshResponses(identity.sessionId) : null;
+      if (direct && process.argv[3]==='native-quota') {
+        const usage=latestBillingUsage(stdout,identity.sessionId,responseIds,identity.program);
+        if (usage) usage.verifiedKey=await matchesKey({id:usage.keyId,provider:usage.provider});
+        return {sessionId:identity.sessionId,usage};
+      }
       let children = [], partial = false;
       try {
         const listing = await execute('hc',['ls','--all','--json','--label','workbench.child.owner='+identity.sessionId],{timeout:1800});
@@ -181,11 +194,10 @@ async function readRoute() {
           children.push(...JSON.parse(result.stdout || '[]'));
         } catch { partial = true; }
       }
-      const responseIds = identity.program === 'kimi' ? await kimiResponses(identity.sessionId) : identity.program === 'dsh-tui' ? await dshResponses(identity.sessionId) : null;
       return {...route,sessionId:identity.sessionId,keyCard:await keyBalance(stdout,identity.sessionId,responseIds,identity.program),bill:{...familyCost(stdout,identity.sessionId,children,responseIds,identity.program),partial}};
     } catch { return {...route,sessionId:identity.sessionId,bill:null}; }
   } catch { return null; }
 }
 
-const [quota, route] = await Promise.all([process.argv[3]==='fee' ? null : get('quotas?kept=1').catch(() => null), address==='quota' ? null : readRoute()]);
+const [quota, route] = await Promise.all([['fee','native-quota'].includes(process.argv[3]) ? null : get('quotas?kept=1').catch(() => null), address==='quota' ? null : readRoute()]);
 console.log(JSON.stringify({cards:Array.isArray(quota?.data) ? quota.data : null, route,reason:route ? (route.bill ? null : '账单暂不可用') : '无法核实当前会话'}));

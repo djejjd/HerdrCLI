@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {line} from '../mods/native-status/line.mjs';
-test('同底色单行、目录紧接上下文，保留真实零值',()=>assert.equal(line({model:'Astra',mode:'low',cwd:'/tmp/demo',percent:0},['$0.00','余 $8']),'Astra · low · /tmp/demo · 上下文已用 0% · $0.00 · 余 $8'));
+test('同底色单行、目录紧接上下文，保留真实零值',()=>assert.equal(line({model:'Astra',mode:'low',cwd:'/tmp/demo',percent:0},['codex-20x','$8.00']),'Astra low · /tmp/demo · ctx 0% · codex-20x · $8.00'));
 
 test('窄窗保留上下文、余额及订阅窗口',async()=>{
   const {compactLine}=await import('../mods/native-status/line.mjs');
-  const text=compactLine({model:'GPT-6.2 Astra',mode:'codex high',cwd:'/some/long/worktree/demo',percent:17},['codex-20x 余 $40','codex 5h 余 80% · 周余 60%'],60,s=>Array.from(s).length);
-  for(const part of ['17%','$40','80%','60%'])assert.ok(text.includes(part));
+  const text=compactLine({model:'GPT-6.2 Astra',mode:'high',cwd:'/some/long/worktree/demo',percent:17},['codex','5h 80%','7d 60%'],60,s=>Array.from(s).length);
+  for(const part of ['demo','17%','80%','60%'])assert.ok(text.includes(part));
   assert.ok(text.length<=60);
 });
 
@@ -18,7 +18,7 @@ test('Claude 按终端列数计入中文宽度',async()=>{
 
 test('Kimi 原生上下文比例和 Plan 模式进入主行',async()=>{
   const {kimiLine}=await import('../mods/native-status/kimi.mjs');
-  assert.equal(kimiLine({model:'Kimi',planMode:true,cwd:'/tmp/demo',contextUsage:0.42},[]),'Kimi · Plan · /tmp/demo · 上下文已用 42%');
+  assert.equal(kimiLine({model:'Kimi',planMode:true,cwd:'/tmp/demo',contextUsage:0.42},[]),'Kimi Plan · /tmp/demo · ctx 42%');
 });
 
 test('Kimi 仅接受同一会话的未过期缓存金额',async()=>{
@@ -29,11 +29,11 @@ test('Kimi 仅接受同一会话的未过期缓存金额',async()=>{
   assert.equal(cachedBill(data,'a',40000),null);
 });
 
-test('72 列保留两个账户的单位与完整周余量',async()=>{
+test('72 列保留当前账户的余额单位',async()=>{
   const {compactLine,terminalWidth}=await import('../mods/native-status/line.mjs');
-  const text=compactLine({percent:0},['minimax-code 余 4921.38 credits','codex 5h 余 100% · 周余 84%'],72,terminalWidth);
+  const text=compactLine({percent:0},['minimax-code','4921.38 credits'],72,terminalWidth);
   assert.ok(terminalWidth(text)<=72);
-  for(const field of ['minimax-code','4921.38','credits','codex','100%','84%'])assert.ok(text.includes(field));
+  for(const field of ['minimax-code','4921.38','credits'])assert.ok(text.includes(field));
 });
 
 test('Claude 路由组显示可辨识的模型 ID',async()=>{
@@ -54,11 +54,6 @@ test('DSH 只关联当前响应和 DSH 来源的成功账单',async()=>{
   assert.equal(familyCost(csv,'current',[],new Set(['match']),'dsh-tui').amount,0.001906);
 });
 
-test('余额去重以当前可见的完整来源为准',async()=>{
-  const {compactLine}=await import('../mods/native-status/line.mjs');
-  const rows=['codex-20x 余 $3','codex 5h 余 99%'];
-  const state={model:'Astra · codex_20x',mode:'magpie low'};
-  assert.equal(line(state,rows),'Astra · codex_20x · magpie low · 余 $3 · codex 5h 余 99%');
-  assert.match(compactLine(state,rows,22,s=>s.length),/codex-20x/);
-  assert.match(line({model:'codex_20x_other'},rows),/codex-20x 余/);
+test('账户待确认时保留模型和未知上下文',()=>{
+  assert.equal(line({model:'Astra',mode:'medium'}),'Astra medium · ctx --');
 });
