@@ -24,7 +24,7 @@ export default class WorkspaceChrome extends View {
       const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
         .when(collapsed, el => el.relative().w(32).px(0).justify_center().tooltip(label))
         .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).active(s => s.bg(t.selected)).cursor_pointer()
-        .on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14))
+        .on_click(action).child(svg(`mods/agents-order-chrome/${icon}.svg`).size(14))
         .when(!collapsed, el => el.child(label));
       const ready = div().size(6).rounded_full().bg(t.accent);
       if (find(layout(),'agents')?.content?.props?.tree) {
@@ -34,9 +34,9 @@ export default class WorkspaceChrome extends View {
           .when(collapsed,el => el.items_center()).text_size(13)
           .child(h_flex().h(28).px(collapsed ? 0 : 8).gap(collapsed ? 3 : 9).items_center()
             .text_color(count > 0 ? t.foreground : t.dim).tooltip('待你处理 ' + label)
-            .child(svg('mods/workspace-chrome/clock.svg').size(14))
+            .child(svg('mods/agents-order-chrome/clock.svg').size(14))
             .when(!collapsed,el => el.child('待你处理')).child(label))
-          .child(row('settings','settings','设置',false,() => openOverlay({mod:'workspace-chrome',kind:'popup',width:152,height:68,props:{settingsMenu:true}}))
+          .child(row('settings','settings','设置',false,() => openOverlay({mod:'agents-order-chrome',kind:'popup',width:152,height:68,props:{settingsMenu:true}}))
             .when(Boolean(updates().app.ready),el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)));
       }
       return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
@@ -48,8 +48,8 @@ export default class WorkspaceChrome extends View {
     return h_flex().size_full().bg(t.chrome).pl(collapsed ? 6 : 14).pr(10).gap(4).items_center().text_size(13.5)
       .when(window()?.platform === "macos" && !window()?.fullscreen && !collapsed, el => el.pl(76))
       .when(!collapsed, el => el.child(h_flex().flex_1().gap(8).items_center().child(image("frame/welcome/herdr.png").size(20).rounded(5)).child(div().font_semibold().text_color(t.foreground).child("Herdr"))))
-      .when(!collapsed, el => el.child(this.button("search", svg("mods/workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
+      .when(!collapsed, el => el.child(this.button("search", svg("mods/agents-order-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
       // On the macOS rail the traffic lights fill the row; the agents list's » unfolds it.
-      .when(!(collapsed && window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/workspace-chrome/sidebar.svg").size(15), toggleSidebar)));
+      .when(!(collapsed && window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/agents-order-chrome/sidebar.svg").size(15), toggleSidebar)));
   }
 }
