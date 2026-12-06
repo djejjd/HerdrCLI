@@ -11,7 +11,7 @@ const {piContextFields}=await import('../mods/native-status/pi.ts');
 test('Pi 仅在当前分支已有压缩且读数缺失时显示压缩事实',()=>{
   const rows=['$0.01'];
   const manager={getBranch:()=>[{type:'compaction'}]};
-  assert.deepEqual(piContextFields(null,manager,rows),['上下文已压缩',...rows]);
+  assert.deepEqual(piContextFields(null,manager,rows),['ctx compacted',...rows]);
   assert.equal(piContextFields(0,manager,rows),rows);
   assert.equal(piContextFields(2,manager,rows),rows);
   assert.equal(piContextFields(undefined,{getBranch:()=>[]},rows),rows);

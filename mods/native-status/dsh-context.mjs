@@ -20,7 +20,7 @@ export function apply(ctx){
     show('herdr-path',cwd?.startsWith(home+'/') ? '~'+cwd.slice(home.length) : cwd);
     const usage=channel && channelContextOccupancy(channel);
     const percent=usage?.contextWindow>0 ? 100*usage.usedTokens/usage.contextWindow : NaN;
-    show('herdr-context',Number.isFinite(percent) ? `上下文已用 ${Number(percent.toFixed(percent<10?1:0))}%` : undefined);
+    show('herdr-context',Number.isFinite(percent) ? `ctx ${Number(percent.toFixed(percent<10?1:0))}%` : 'ctx --');
   }
   const timer=setInterval(refresh,500);timer.unref();refresh();
   ctx.on('dispose',()=>clearInterval(timer));
