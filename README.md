@@ -1,6 +1,6 @@
 <!-- 状态: active
 创建: 2026-11-13
-最后更新: 2026-11-30
+最后更新: 2026-12-06
 关联: docs/layouts/agents-order.md, docs/operations/restore-layout.md
 -->
 # HerdrCLI
@@ -19,7 +19,7 @@ HerdrCLI 为 [Herdr 桌面端](https://herdr.dev/) 提供 `agents-order` 多 Age
 git clone https://github.com/djejjd/HerdrCLI.git
 cd HerdrCLI
 mkdir -p ~/.config/herdr-app/{mods,layouts}
-rsync -a mods/{agents-order,workspace-chrome,compact-spaces,pane-grid,native-status,session-footer,magpie-status} ~/.config/herdr-app/mods/
+rsync -a mods/{agents-order,agents-order-chrome,compact-spaces,pane-grid,native-status,session-footer,magpie-status} ~/.config/herdr-app/mods/
 rsync -a layouts/agents-order.json ~/.config/herdr-app/layouts/
 herdr-app do layout.switch --name agents-order
 herdr-app status

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {toggleWidth} from '../mods/workspace-chrome/sidebar-layout.js';
+import {toggleWidth} from '../mods/agents-order-chrome/sidebar-layout.js';
 import {statusText,visibleChildren} from '../mods/agents-order/sidebar-policy.js';
 test('折叠和恢复支持保存宽度和旧的过窄记录',()=>{assert.deepEqual(toggleWidth(330,0,76),{min:76,px:76});assert.deepEqual(toggleWidth(76,330,76),{min:240,px:330});assert.equal(toggleWidth(76,60,76).px,240);});
 test('状态提示只含状态',()=>{assert.equal(statusText('permission'),'待授权');assert.equal(statusText('completed'),'本轮已完成');assert.equal(statusText('other'),'状态未知');});
@@ -17,7 +17,7 @@ test('无父身份作用域的旧回执和进入接管的回执都保持可见',
 });
 
 test('373px 的侧栏收起时释放 297px，展开恢复拖动宽度', async () => {
-  const {sidebarLayout} = await import('../mods/workspace-chrome/sidebar-layout.js');
+  const {sidebarLayout} = await import('../mods/agents-order-chrome/sidebar-layout.js');
   const work = {id:'work', type:'column'};
   const original = {type:'row',children:[{id:'sidebar',size:{px:373},min:240,max:480,resizable:true},work]};
   const collapsed = sidebarLayout(original,76);
@@ -30,6 +30,18 @@ test('两个隔离的宿主模组使用一致的折叠入口与宽度策略', as
   const {readFile} = await import('node:fs/promises');
   for (const file of ['sidebar-layout.js','sidebar-toggle.js']) {
     const source = mod => readFile(new URL(`../mods/${mod}/${file}`,import.meta.url),'utf8');
-    assert.equal(await source('agents-order'),await source('workspace-chrome'));
+    assert.equal(await source('agents-order'),await source('agents-order-chrome'));
   }
+});
+
+test('顶栏、底栏和设置弹窗使用随项目安装的个人模组', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
+  const layout = JSON.parse(await read('layouts/agents-order.json'));
+  const sidebar = layout.children.find(node => node.id === 'sidebar');
+  for (const id of ['brand', 'sidebar-footer']) {
+    assert.equal(sidebar.children.find(node => node.id === id).content.mod, 'agents-order-chrome');
+  }
+  const chrome = await read('mods/agents-order-chrome/main.js');
+  assert.match(chrome, /openOverlay\(\{mod:'agents-order-chrome'/);
 });
