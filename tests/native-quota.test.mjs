@@ -23,7 +23,7 @@ test('宽窄状态行都保留目录、上下文、账户及单位',()=>{
 test('切换时立即清除旧额度，迟到回执与读取错误都不能恢复旧余额',async()=>{
   const {quotaCache}=await import('../mods/native-status/quota-cache.mjs');
   const pending=[];
-  const read=quotaCache('codex',()=>{},(_file,_args,_opts,done)=>pending.push(done));
+  const read=quotaCache('codex',()=>{},(file,_args,_opts,done)=>{assert.equal(file,'node');pending.push(done);});
   const reply=(index,rows)=>pending[index](null,JSON.stringify({sessionId:'t',billing:rows}));
   assert.deepEqual(read('t','model-A'),[]);
   reply(0,['codex','5h 24%']);

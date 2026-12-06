@@ -15,7 +15,7 @@ export function quotaCache(program,refresh=()=>{},execute=execFile) {
     if (!model) return [];
     if (!entry.busy && Date.now()>=entry.next) {
       entry.busy=true;
-      execute(process.execPath,[reader,id,program,'native',model,String(entry.since)],{timeout:12000},(error,out)=>{
+      execute('node',[reader,id,program,'native',model,String(entry.since)],{timeout:12000},(error,out)=>{
         if (entries.get(id)!==entry) return;
         let rows=[];
         try {
