@@ -453,8 +453,9 @@ export function rowHint(agent, items) {
   const live = attentionText(agent);
   if (live) signals.add(live);
   const label = ['待授权','待回应','待审'].find(value => signals.has(value)) ?? '';
+  const fallback = agent?.status === 'unknown' ? 'unknown' : 'idle';
   const icon = { '待授权':'permission', '待回应':'reply', '待审':'review' }[label]
-    ?? (signals.has('') || agent?.status === 'working' ? 'working' : 'idle');
+    ?? (signals.has('') || agent?.status === 'working' ? 'working' : fallback);
   let text = label;
   if (items.length > 1) text = label && signals.size === 1 ? label + ' ' + items.length : items.length + ' 项';
   return { text, icon };

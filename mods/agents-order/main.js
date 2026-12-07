@@ -1,4 +1,4 @@
-import {showFooter} from './sidebar-policy.js';
+import {showFooter, statusText} from './sidebar-policy.js';
 import {attentionCount} from './todo.js';
 import {find,narrow,toggleSidebar} from "./sidebar-toggle.js";
 import {visibleChildren} from './sidebar-policy.js';
@@ -229,12 +229,17 @@ export default class Agents extends View {
     applyModeAction(this, "todo", cx);
   }
 
-  hint(agent, compact = false) {
+  resolvedHint(agent) {
     const items = this.rowItems.byAddress.get(agent.address) ?? [];
     const hint = rowHint(agent, items);
     if (hint.icon === 'idle') hint.icon = this.completionIcons?.get(agent.address) ?? 'idle';
-    return hintView(theme(), hint, items.length,
-      { id:agent.address, show:cx => this.showItems(agent.address, cx) }, compact);
+    return {hint, count:items.length};
+  }
+
+  hint(agent) {
+    const {hint, count} = this.resolvedHint(agent);
+    return hintView(theme(), hint, count,
+      { id:agent.address, show:cx => this.showItems(agent.address, cx) });
   }
 
   refreshTodo(cx) {
@@ -351,6 +356,13 @@ export default class Agents extends View {
     });
   }
 
+  // 整行接收点击，两个窄栏视图共用同一展开入口。
+  expandSidebarRow(t) {
+    return h_flex().id("collapse").w_full().h(28).flex_none().items_center().justify_center()
+      .text_size(13).text_color(t.dim).cursor_pointer().tooltip("展开侧边栏")
+      .hover(el => el.bg(t.hover).text_color(t.foreground)).on_click(toggleSidebar).child("»");
+  }
+
   todoShell(t) {
     const selectedItems = this.detailAddress === null ? this.rowItems.unlinked
       : this.detailAddress ? this.rowItems.byAddress.get(this.detailAddress) ?? [] : this.todoState.items;
@@ -360,9 +372,7 @@ export default class Agents extends View {
       .when(this.error, (el) => el.child(div().px(12).py(4).text_size(11).text_color(t.blocked).child(this.error)))
       .child(todoBody(t, { ...this.todoState, items:selectedItems }, this.todoSelected, this.todoFailure,
         (item, cx) => this.openTodo(item, cx), this.todoScroll))
-      .when(narrow(), (el) => el.child(h_flex().h(28).items_center().justify_center()
-        .child(div().id("collapse").text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground))
-          .on_click(toggleSidebar).child("»"))));
+      .when(narrow(), el => el.child(this.expandSidebarRow(t)));
   }
 
   writeLabel(address, values) {
@@ -960,7 +970,11 @@ export default class Agents extends View {
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       if (collapsed) {
-        return h_flex()
+        const {hint, count} = this.resolvedHint(a);
+        const name = this.nameById.get(a.address) || more || a.program?.name || a.address;
+        const tooltip = [a.space_name || a.space, name, statusText(hint.icon)].filter(Boolean).join(' / ');
+        return h_flex().relative().tooltip(tooltip).cursor_pointer()
+          .when(a.focused, el => el.child(div().absolute().left(0).top(4).w(2).h(18).bg(t.accent)))
           .id(`ag-${a.address}`)
           .h(26)
           .px(8)
@@ -970,7 +984,7 @@ export default class Agents extends View {
           .hover((s) => s.bg(t.hover))
           .on_click(() => this.focusSession(a.pane))
           .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(t.muted).child(String(i + 1)))
-          .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.hint(a, true)));
+          .child(h_flex().w(14).flex_none().items_center().justify_center().child(hintView(t, hint, count, {rowTooltip:true}, true)));
       }
       const attention = rowHint(a, this.rowItems.byAddress.get(a.address) ?? []).text;
       const when = this.since(a);
@@ -1151,23 +1165,7 @@ export default class Agents extends View {
         div().id("unlinked-items").px(16).py(4).text_size(12).text_color(t.muted).cursor_pointer()
           .on_click((_e,cx) => this.showItems(null,cx))
           .child("事项读取异常")))
-      .when(collapsed, (el) =>
-        el.child(
-          h_flex()
-            .h(28)
-            .items_center()
-            .justify_center()
-            .child(
-              div()
-                .id("collapse")
-                .text_size(13)
-                .text_color(t.dim)
-                .hover((s) => s.text_color(t.foreground))
-                .on_click(toggleSidebar)
-                .child("»"),
-            ),
-        ),
-      )
+      .when(collapsed, el => el.child(this.expandSidebarRow(t)))
       .when(this.drag, el => el.child(div().id("drag-layer").absolute().inset(0).w_full().h_full()
         .on_mouse_move((e, cx) => this.moveDrag(e.position.y, cx))
         .on_mouse_up("left", (e, cx) => this.finishDrag(cx, e))

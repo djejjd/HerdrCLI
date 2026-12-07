@@ -45,3 +45,11 @@ test('顶栏、底栏和设置弹窗使用随项目安装的个人模组', async
   const chrome = await read('mods/agents-order-chrome/main.js');
   assert.match(chrome, /openOverlay\(\{mod:'agents-order-chrome'/);
 });
+
+test('未上报状态显示未知，已确认空闲和待审批仍优先按实际状态显示', async () => {
+  const {rowHint} = await import('../mods/agents-order/todo.js');
+  assert.equal(rowHint({status:'unknown'}, []).icon, 'unknown');
+  assert.equal(rowHint({status:'idle'}, []).icon, 'idle');
+  assert.equal(rowHint({status:'unknown'}, [{displayState:'needs_user', kind:'授权'}]).icon, 'permission');
+  assert.equal(statusText('unknown'), '尚未收到状态');
+});
