@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {line} from '../mods/native-status/line.mjs';
 test('同底色单行、目录紧接上下文，保留真实零值',()=>assert.equal(line({model:'Astra',mode:'low',cwd:'/tmp/demo',percent:0},['codex-20x','$8.00']),'Astra low · /tmp/demo · ctx 0% · codex-20x · $8.00'));
 
-test('窄窗保留上下文、余额及订阅窗口',async()=>{
+test('窄窗保留上下文和剩余比例最低的订阅窗口',async()=>{
   const {compactLine}=await import('../mods/native-status/line.mjs');
   const text=compactLine({model:'GPT-6.2 Astra',mode:'high',cwd:'/some/long/worktree/demo',percent:17},['codex','5h 80%','7d 60%'],60,s=>Array.from(s).length);
-  for(const part of ['demo','17%','80%','60%'])assert.ok(text.includes(part));
+  for(const part of ['demo','17%','60%'])assert.ok(text.includes(part));
+  assert.ok(!text.includes('80%'));
   assert.ok(text.length<=60);
 });
 

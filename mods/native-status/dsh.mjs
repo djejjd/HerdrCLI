@@ -1,3 +1,4 @@
+import {fitQuota} from './line.mjs';
 import {quotaCache} from './quota-cache.mjs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
@@ -13,7 +14,7 @@ export function apply(ctx){
   const refresh=()=>{
     const channel=getRegisteredTuiChannel(ctx);
     const id=channel?.sessionRef?.sessionId?.replace(/^session-/,'');
-    const parts=billing(id,channel?.model);
+    const parts=fitQuota(billing(id,channel?.model),process.stdout.columns);
     const text=parts.join(' · ');
     if (text===previous) return;
     previous=text;

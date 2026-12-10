@@ -1,7 +1,7 @@
 // 原生状态栏只使用当前会话最近成功请求的账户证据。
 import {quotaReadings} from './model.js';
 
-export function nativeQuota(cards,usage,selection,since=0) {
+export function nativeQuota(cards,usage,selection,since=0,now=Date.now()) {
   if (!usage?.provider || !selection || usage.time<since) return [];
   const normalize=value=>String(value??'').toLowerCase().replaceAll('_','-').replace(/^magpie\//,'');
   const active=normalize(selection);
@@ -23,7 +23,14 @@ export function nativeQuota(cards,usage,selection,since=0) {
   }
   const windows=['5h','周'].flatMap(label=>{
     const row=readings.find(item=>item.label===label);
-    return row ? [(label==='周'?'7d':'5h')+' '+row.value] : [];
+    if (!row) return [];
+    const minutes=Math.ceil((Date.parse(row.reset)-now)/60000);
+    let reset='';
+    if (row.low && minutes>0) {
+      const duration=minutes<60 ? minutes+'m' : minutes<1440 ? Math.ceil(minutes/60)+'h' : Math.ceil(minutes/1440)+'d';
+      reset=' ↻'+duration;
+    }
+    return [(label==='周'?'7d':'5h')+' '+row.value+reset];
   });
   return windows.length ? [usage.provider,...windows] : [];
 }
