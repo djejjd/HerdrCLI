@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { orderedGroup, orderedBySpace, reorderGroup, dragDecision, releaseTime, dropIndex, rowCenters, projectedPositions, persistOrder } from '../mods/agents-order/order.js';
 
@@ -111,4 +113,35 @@ test('长列表跨越和反向查找遵循相邻行中点，比较次数按对�
     assert.equal(dropIndex(centers[index] + 16.99, counted), index);
   }
   assert.ok(reads <= 8 * 28, `坐标读取 ${reads} 次`);
+});
+
+test('只有同组让位行使用 80ms 位移动画，松手行立即对齐', () => {
+  const source = readFileSync(new URL('../mods/agents-order/main.js', import.meta.url), 'utf8');
+  const renderer = source.slice(source.indexOf('const groupRows ='), source.indexOf('const projects = spaces();', source.indexOf('const groupRows =')));
+  function transitions(drag, motion, landing = null) {
+    const recorded = [];
+    const v_flex = () => {
+      let id;
+      const node = new Proxy({}, { get: (_, key) => (...args) => {
+        if (key === 'id') id = args[0];
+        if (key === 'when' && args[0]) args[1](node);
+        if (key === 'transition') recorded.push([id, args[0], args[1].duration, args[1].easing]);
+        return node;
+      }});
+      return node;
+    };
+    runInNewContext(renderer + '\ngroupRows({members})', {
+      drag, landing, members: group, byPriority: false, v_flex, div:v_flex, t:{accent:"accent"}, projectedPositions,
+      geometry: {stride: 30, childCount: () => 0}, shared: () => motion, withKids: () => [],
+    });
+    return recorded;
+  }
+  const drag = {space: 'one', address: 'a', target: 2};
+  assert.deepEqual(transitions(drag, true), [
+    ['agent-block-b', 'top', 80, 'ease-out'], ['agent-block-c', 'top', 80, 'ease-out'],
+  ]);
+  assert.deepEqual(transitions(null, true, {address:'a'}), []);
+  assert.deepEqual(transitions(null, true), []);
+  assert.deepEqual(transitions({...drag, space: 'other'}, true), []);
+  assert.deepEqual(transitions(drag, false), []);
 });
