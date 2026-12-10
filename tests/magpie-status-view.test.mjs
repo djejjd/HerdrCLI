@@ -77,3 +77,20 @@ test('弹窗显示额度与当前终端的失败阶段，保留旧额度且不�
   assert.match(open(), /额度读取进程失败/);
   assert.doesNotMatch(open(), /private|token/);
 });
+
+test('Usage 总览读取失败可见，切换 All 展示未使用账号',async()=>{
+  const widget=new WorkspaceStatus();
+  let pending;
+  const cx={spawn:fn=>{pending=fn(cx);},notify(){}};
+  state.next={code:1};
+  widget.loadAccounts(cx);
+  await pending;
+  assert.match(shownText(widget.accountPanel({})).join(' '),/额度读取失败/);
+  widget.filter='Active';
+  widget.groups=[{card:{provider:'one'},count:2},{card:{provider:'two'},count:0}];
+  const active=widget.accountPanel({});
+  assert.match(shownText(active).join(' '),/Active 1 All 2 one/);
+  assert.doesNotMatch(shownText(active).join(' '),/two/);
+  active.children[0].children[1].click({},cx);
+  assert.match(shownText(widget.accountPanel({})).join(' '),/two/);
+});

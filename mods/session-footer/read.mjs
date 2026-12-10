@@ -162,7 +162,7 @@ async function readRoute() {
     try {
       const {stdout} = await execute('magpie', ['usage','--csv','all'], {timeout:3500,maxBuffer:16*1024*1024});
       const responseIds = identity.program === 'kimi' ? await kimiResponses(identity.sessionId) : identity.program === 'dsh-tui' ? await dshResponses(identity.sessionId) : null;
-      if (direct && process.argv[3]==='native-quota') {
+      if (process.argv[3]==='active-account' || (direct && process.argv[3]==='native-quota')) {
         const usage=latestBillingUsage(stdout,identity.sessionId,responseIds,identity.program);
         if (usage) usage.verifiedKey=await matchesKey({id:usage.keyId,provider:usage.provider});
         return {sessionId:identity.sessionId,usage};
@@ -199,5 +199,5 @@ async function readRoute() {
   } catch { return null; }
 }
 
-const [quota, route] = await Promise.all([['fee','native-quota'].includes(process.argv[3]) ? null : get('quotas?kept=1').catch(() => null), address==='quota' ? null : readRoute()]);
+const [quota, route] = await Promise.all([['fee','native-quota','active-account'].includes(process.argv[3]) ? null : get('quotas?kept=1').catch(() => null), address==='quota' ? null : readRoute()]);
 console.log(JSON.stringify({cards:Array.isArray(quota?.data) ? quota.data : null, route,reason:route ? (route.bill ? null : '账单暂不可用') : '无法核实当前会话'}));

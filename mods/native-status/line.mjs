@@ -9,8 +9,19 @@ export function line({model,mode,cwd,percent},billing=[]) {
     .filter(Boolean).join(' · ').replace(/[\x00-\x1f\x7f]/g,' ');
 }
 
+// 窄窗按剩余比例选择窗口，保留同一账单中的来源字段。
+export function fitQuota(rows,width) {
+  if (!(width<80)) return rows;
+  const window=/^(?:5h|7d) (\d+)%/;
+  const windows=rows.filter(row=>window.test(row));
+  if (windows.length<2) return rows;
+  const tightest=windows.reduce((a,b)=>Number(b.match(window)[1])<Number(a.match(window)[1])?b:a);
+  return rows.filter(row=>!window.test(row) || row===tightest);
+}
+
 // 依次缩短目录、推理档位和分隔符；由宿主裁切极窄终端。
 export function compactLine(state,billing,width,measure) {
+  billing=fitQuota(billing,width);
   const full=line(state,billing);
   if(measure(full)<=width)return full;
   const cwd=state.cwd?.split('/').filter(Boolean).at(-1) || state.cwd;

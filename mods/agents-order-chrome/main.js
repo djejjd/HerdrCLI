@@ -17,6 +17,7 @@ export default class WorkspaceChrome extends View {
       const entry = (id,label,action) => div().id(id).h(28).px(8).rounded(4).flex().items_center()
         .cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => { closeOverlay(props().overlay); action(); }).child(label);
       return v_flex().size_full().p(4).bg(t.chrome).text_color(t.foreground)
+        .child(entry('usage-accounts','Usage',() => openOverlay({mod:'magpie-status',kind:'popup',width:360,height:300,props:{accounts:true}})))
         .child(entry('app-settings','应用设置',() => run('app.settings')))
         .child(entry('add-machine','添加机器',() => run('mod.open',{name:'machine-add'})));
     }
@@ -36,7 +37,7 @@ export default class WorkspaceChrome extends View {
             .text_color(count > 0 ? t.foreground : t.dim).tooltip('待你处理 ' + label)
             .child(svg('mods/agents-order-chrome/clock.svg').size(14))
             .when(!collapsed,el => el.child('待你处理')).child(label))
-          .child(row('settings','settings','设置',false,() => openOverlay({mod:'agents-order-chrome',kind:'popup',width:152,height:68,props:{settingsMenu:true}}))
+          .child(row('settings','settings','设置',false,() => openOverlay({mod:'agents-order-chrome',kind:'popup',width:152,height:98,props:{settingsMenu:true}}))
             .when(Boolean(updates().app.ready),el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)));
       }
       return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
