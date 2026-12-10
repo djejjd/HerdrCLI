@@ -641,7 +641,7 @@ export default class Agents extends View {
         const stage = reply.code === 0 ? reply.stdout.trim().split("\n").pop() : "device-error";
         if (stage === "lift") this.touchLifted(drag, cx);
         localStorage.setItem("lastLiftStage", ["lift","no-contact","released-by-system"].includes(stage) ? stage : "device-error");
-      } catch { /* 辅助程序不可用时仍可通过 mouseUp 完成排序。 */ }
+      } catch { localStorage.setItem("lastLiftStage", "device-error"); }
     });
   }
 
