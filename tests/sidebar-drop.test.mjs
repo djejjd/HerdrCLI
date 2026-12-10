@@ -21,9 +21,37 @@ test('同组含 shell 时按松手位置写入标签，清除预览后仍保持�
   const view=new Agents();
   Object.assign(view,{busy:new Set(),previews:new Map(),drag:{space:'s',address:'a',members,origin:0,target:0,start:15,y:15,zoom:1,grabOffset:15,centers:[15,49]}});
   let saved;
-  const cx={notify(){},spawn(fn){saved=fn(cx)}};
+  let expire;
+  const cx={notify(){},spawn(fn){saved=fn(cx)},timer:{after(ms,fn){assert.equal(ms,800);expire=fn;return {cancel(){}}}}};
   view.finishDrag(cx,{position:{x:10,y:50}});
+  assert.equal(view.suppressedGrip, 'a');
+  view.hoverGrip('a', true, cx);
+  view.hoverGrip('b', false, cx);
+  assert.equal(view.suppressedGrip, 'a');
+  view.hoverGrip('a', false, cx);
+  assert.equal(view.suppressedGrip, null);
+  assert.deepEqual(view.landing, {address:'a', space:'s'});
   await saved;
+  expire(cx);
+  assert.equal(view.landing, null);
   view.previews.clear();
   assert.deepEqual(view.grouped(members,globalThis.dropTerminals).map(a=>a.address),['b','a']);
+});
+
+test('离手只吸附当前拖拽，续拖恢复浮动，旧回调不能影响下一次',()=>{
+  const view=new Agents(), cx={notify(){}};
+  const drag={address:'a',start:15,y:49,zoom:1,grabOffset:15,centers:[15,49],target:1};
+  view.drag=drag;
+  view.touchLifted({},cx);
+  assert.ok(!drag.lifted);
+  view.touchLifted(drag,cx);
+  assert.equal(drag.lifted,true);
+  view.moveDrag(49,cx);
+  assert.equal(drag.lifted,true);
+  view.watchTouchLift=()=>{};
+  view.moveDrag(40,cx);
+  assert.equal(drag.lifted,false);
+  view.cancelDrag(cx);
+  view.touchLifted(drag,cx);
+  assert.equal(view.drag,null);
 });
