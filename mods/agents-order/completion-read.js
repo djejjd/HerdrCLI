@@ -1,5 +1,5 @@
 // 每个终端单独保存本轮显示状态，阅读期限只在首次查看时设置。
-export function completionIcon(state, {status, now, focused, packet}) {
+export function completionIcon(state, {status, now, focused, otherSessionFocused, packet}) {
   const revision = packet?.parentRevision;
   const fresh = revision != null && revision !== state.revision;
   if (revision != null) state.revision = revision;
@@ -20,8 +20,8 @@ export function completionIcon(state, {status, now, focused, packet}) {
   } else if (status === 'idle' && state.phase !== 'completed') {
     state.phase = 'idle';
   }
-  if (state.phase === 'completed' && focused) state.deadline ??= now + 60000;
-  if (state.deadline != null && now >= state.deadline) {
+  if (state.phase === 'completed' && focused) state.deadline ??= now + 5000;
+  if (state.deadline != null && (otherSessionFocused || now >= state.deadline)) {
     state.phase = 'read';
     state.deadline = null;
   }

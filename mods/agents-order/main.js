@@ -867,7 +867,10 @@ export default class Agents extends View {
       const key = JSON.stringify([agent.address,term?.created_ms,term?.foreground?.pid]);
       const state = this.readStates?.get(key) ?? {};
       const packet = term && childPacketFor(term,this.childPackets,false);
-      const icon = completionIcon(state,{status:agent.status, packet, now, focused:active === agent.address});
+      const icon = completionIcon(state, {
+        status:agent.status, packet, now, focused:active === agent.address,
+        otherSessionFocused:Boolean(active) && active !== agent.address,
+      });
       next.set(key,state);
       this.completionIcons.set(agent.address,icon);
       earliest = Math.min(earliest,state.deadline ?? Infinity);
