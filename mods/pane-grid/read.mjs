@@ -4,6 +4,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {quotaSelection, quotaReadings, resetLabel} from '../session-footer/model.js';
 import {accountOverview,feeRows,withAccountOverview} from '../session-footer/grid-readings.js';
+import {footerAccounts} from './active-accounts.mjs';
 import {nativeQuota} from '../session-footer/native-quota.js';
 const native=process.argv[4]==='native';
 const run = promisify(execFile);
@@ -15,6 +16,10 @@ const routeRead = run(process.execPath,[reader,process.argv[2],native?'native-qu
 const [cards,{route,reason}] = await Promise.all([quota,routeRead]);
 if (native) {
   const billing=route?.sessionId===process.argv[2] ? nativeQuota(cards,route.usage,process.argv[5],Number(process.argv[6] || 0)) : [];
+  if (cards.length && route?.sessionId===process.argv[2]) {
+    const tail=await footerAccounts(cards).catch(()=>null);
+    if (tail) billing.push(tail);
+  }
   console.log(JSON.stringify({sessionId:route?.sessionId,billing,complete:billing.length>0}));
 } else {
   const account = quotaSelection(cards ?? [], route?.provider, route?.account).current;

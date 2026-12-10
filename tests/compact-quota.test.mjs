@@ -27,3 +27,9 @@ test('活动账号按唯一身份归组，同一会话只计一次',()=>{
     {sessionId:'x',usage:{provider:'b',keyId:'x',verifiedKey:false}}];
   assert.deepEqual(accountGroups([card,{...card},balance],routes).map(g=>g.count),[2,0]);
 });
+
+test('输入区汇总显示实际去重账户数，扫描未完成显示占位',async()=>{
+  const {accountTail}=await import('../mods/magpie-status/accounts.js');
+  assert.equal(accountTail([card,{kind:'balance',provider:'b'}],[{sessionId:'s',usage}]),'Active 1 · All 2');
+  assert.equal(accountTail([card],null),'Active … · All 1');
+});

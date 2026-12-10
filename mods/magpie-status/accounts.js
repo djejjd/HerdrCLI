@@ -14,3 +14,9 @@ export function accountGroups(cards,routes) {
   }
   return [...groups.values()].map(({card,sessions})=>({card,count:sessions.size}));
 }
+
+export function accountTail(cards,routes) {
+  const groups=accountGroups(cards,routes??[]);
+  const active=routes ? groups.filter(group=>group.count).length : '…';
+  return 'Active '+active+' · All '+groups.length;
+}
