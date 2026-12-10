@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Herdr 本机 shell 与工作台恢复共用入口，复用本机模板的 command。"""
+import json
 import os
 from pathlib import Path
 import shlex
@@ -30,6 +31,14 @@ def main():
         command = [executable]
     if name == 'codex' and '--no-daemon' in command and args[:1] == ['--no-daemon']:
         args = args[1:]
+    if name == 'codex' and os.getenv('HC_TERMINAL_ID'):
+        server = Path(__file__).resolve().parents[1] / 'herdr-agents' / 'server.mjs'
+        node = shutil.which('node', path=search)
+        if node and server.is_file():
+            config_key = 'mcp_servers.herdr_agents.'
+            command += ['-c', config_key + 'command=' + json.dumps(node),
+                        '-c', config_key + 'args=' + json.dumps([str(server), '--root', os.getcwd()]),
+                        '-c', config_key + 'env_vars=["HC_TERMINAL_ID"]']
     os.execvp(command[0], command + args)
 
 
