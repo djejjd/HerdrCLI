@@ -88,3 +88,68 @@ test('子会话初始化可取得自己的派工，其他终端看不到',async(
   assert.ok(tasks.assignment('t2').includes(contract.acceptance));
   assert.equal(tasks.assignment('t3'),undefined);
 });
+
+test('主管和子方都能发现六项工具，缺身份时明确禁止替代派工',async()=>{
+  const {tasks}=fixture();
+  await tasks.call('t1','dispatch',contract);
+  for(const actor of ['t1','t2','']){
+    const text=tasks.instructions(actor);
+    for(const {name} of definitions) assert.ok(text.includes(name));
+    assert.match(text,/禁止.*codex exec/);
+    assert.equal(text.includes(contract.acceptance),actor==='t2');
+  }
+  assert.match(tasks.instructions(''),/missing-terminal/);
+  await assert.rejects(tasks.call('','status',{}),/missing-terminal/);
+});
+
+test('双向对话保留已验收轮次，拒绝子方中断、错挂和离线终端',async()=>{
+  const {tasks,host}=fixture(),sent=[];
+  host.observe=async address=>({address,parent:address==='t2'?'t1':null,state:'live',app:'codex'});
+  host.send=async(target,text)=>sent.push({target,text});
+  await tasks.call('t1','dispatch',contract);
+  const args={id:'probe',round:1,mode:'append',text:'补充说明'};
+  const chat=(actor,opts)=>tasks.call(actor,'message',{...args,...opts});
+  await chat('t2');
+  assert.equal(sent[0].target,'t1');
+  assert.match(sent[0].text,/t2/);
+  await assert.rejects(chat('t2',{mode:'interrupt'}),/parent-only/);
+  await tasks.call('t2','report',{id:'probe',round:1,kind:'review',summary:'ok',evidence:'fixture',ruling:'无',next:'无'});
+  await tasks.call('t1','decide',{id:'probe',round:1,decision:'accept',text:'通过'});
+  await chat('t1');await chat('t2');
+  assert.deepEqual(sent.slice(-2).map(x=>x.target),['t2','t1']);
+  assert.equal((await tasks.call('t1','status',{id:'probe'})).state,'accepted');
+  await assert.rejects(chat('t2',{round:2}),/stale-round/);
+  for(const change of [{parent:'t3'},{state:'finished'},{app:'python'}]){
+    host.observe=async()=>({address:'t2',parent:'t1',state:'live',app:'codex',...change});
+    await assert.rejects(chat('t1'),/dialog-unconfirmed/);
+  }
+  assert.equal(sent.length,4);
+});
+
+import {launchArgs} from '../mods/herdr-agents/core.mjs';
+test('子会话固定父终端、独立交互进程和同一任务库',()=>{
+  const argv=launchArgs('t1',contract,'1234','/tmp/test store',contract.cwd);
+  assert.equal(argv[argv.indexOf('--parent')+1],'t1');
+  assert.ok(argv.includes('--no-daemon'));
+  assert.ok(!argv.includes('exec'));
+  assert.ok(argv.some(v=>v.includes('/tmp/test store')));
+  assert.ok(argv.some(v=>v.includes('HC_TERMINAL_ID')));
+});
+
+test('派工只认调用者本人，拒绝代理父地址，状态按真实直属关系更新',async()=>{
+  const {tasks,host,calls}=fixture();
+  assert.match(tasks.instructions('t46'),/当前终端 t46/);
+  assert.match(tasks.instructions('t46'),/禁止.*另开主管/);
+  await assert.rejects(tasks.call('t46','dispatch',{...contract,parent:'t1'}),/unknown-field/);
+  assert.equal(calls.length,0);
+  host.launch=async parent=>({address:'t2',parent});
+  let parent='t1';
+  host.observe=async address=>({address,parent,app:'codex',state:'live'});
+  const result=await tasks.call('t46','dispatch',contract);
+  assert.equal(result.parent,'t46');
+  assert.equal(result.directChild,false);
+  parent='t46';
+  assert.equal((await tasks.call('t46','status',{id:'probe'})).directChild,true);
+  host.observe=async()=>{throw Error('unknown')};
+  assert.equal((await tasks.call('t46','status',{id:'probe'})).directChild,false);
+});

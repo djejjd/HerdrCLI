@@ -11,14 +11,14 @@ function tool(name,description,properties,optional=[]) {
     required:Object.keys(properties).filter(key=>!optional.includes(key))}};
 }
 export const definitions=[
-  tool('dispatch','父方在真实 Herdr 子终端启动 Codex。显式决定任务范围、模型、保留条件。重复启动使用同一 id。',{
+  tool('dispatch','主管派工首选。在当前 Agent 下挂载可手动对话的交互式 Codex。指定范围、模型和保留条件，重试沿用原 id，启动后用 status 核实。',{
     id,name:string,request:string,goal:string,scope:string,cwd:string,model:string,
     sandbox:choice('read-only','workspace-write'),acceptance:string,lifetime:choice('once','temporary','resident'),endCondition:string}),
-  tool('status','查看自己的任务或当前派工。返回任务轮次、交件和真实终端观测。',{id},['id']),
-  tool('message','向指定轮次追加指令，或请求中断再发送。',{id,round,mode:choice('append','interrupt'),text:string}),
-  tool('wait','从指定事件序号起等待任务变化。返回后处理事件。',{id,after:{type:'integer',minimum:0},seconds:{type:'integer',minimum:1,maximum:60}}),
-  tool('report','子方交件或报告阻塞。先保存再通知父方。',{id,round,kind:choice('review','blocked'),summary:string,evidence:string,ruling:string,next:string}),
-  tool('decide','父方对本轮交件裁决。text 写明理由或返修要求。',{id,round,decision:choice('accept','revise','pending-user'),text:string})
+  tool('status','省略 id 查询自己的任务。仅 directChild=true 确认在线直属 Codex，再核对 parent 与当前终端一致。dispatched 仅说明已派出。',{id},['id']),
+  tool('message','父子双方用 append 对话，验收后在线仍可继续。仅主管可 interrupt 子方。发送回执不代表已阅读，无需回复回执。',{id,round,mode:choice('append','interrupt'),text:string}),
+  tool('wait','after 使用 status.cursor，等待交件、裁决或权限变化，超时返回空列表。普通消息直接送到终端。',{id,after:{type:'integer',minimum:0},seconds:{type:'integer',minimum:1,maximum:60}}),
+  tool('report','子方提交 review 或 blocked，先保存再通知父方。日常提问用 message，交件后等待裁决。',{id,round,kind:choice('review','blocked'),summary:string,evidence:string,ruling:string,next:string}),
+  tool('decide','主管用 accept 验收、revise 开新一轮或 pending-user 等用户。验收只结束任务，仍在线的双方可以继续交流。',{id,round,decision:choice('accept','revise','pending-user'),text:string})
 ];
 
 function validate(name,args) {
@@ -57,12 +57,17 @@ export function createTasks(db,host) {
       return row(task.id);
     });
   }
+  // 只信当前终端观测，旧记录和单独的标签页都不能证明直属关系。
+  function isDirectChild(task,terminal){
+    return Boolean(task.child&&task.child!==task.parent&&terminal?.address===task.child&&
+      terminal.parent===task.parent&&terminal.state==='live'&&terminal.app==='codex');
+  }
   async function view(task){
     const {nonce,contract,delivery,...meta}=task;
     let terminal=null;
     if(task.child) try{terminal=await host.observe(task.child)}catch{terminal={state:'unknown'}}
     const attention=db.prepare('SELECT kind,notified FROM attention WHERE id=?').get(task.id);
-    return {...meta,attention:attention?.kind??null,attentionNotification:attention?.notified??null,contract:JSON.parse(contract),delivery:JSON.parse(delivery),terminal,
+    return {...meta,directChild:isDirectChild(task,terminal),attention:attention?.kind??null,attentionNotification:attention?.notified??null,contract:JSON.parse(contract),delivery:JSON.parse(delivery),terminal,
       cursor:db.prepare('SELECT MAX(seq) AS n FROM events WHERE id=?').get(task.id).n};
   }
   async function dispatch(parent,args){
@@ -81,11 +86,28 @@ export function createTasks(db,host) {
     const current=row(args.id);
     try{
       const terminal=await host.launch(parent,args,nonce);
-      if(terminal.parent!==parent||!/^t[a-z0-9]+$/.test(terminal.address)) throw Error('launch-identity');
+      if(terminal.address===parent||terminal.parent!==parent||!/^t[a-z0-9]+$/.test(terminal.address)) throw Error('launch-identity');
       return view(change(current,'dispatched',{child:terminal.address}));
     }catch{
       return view(change(current,'launch-unconfirmed'));
     }
+  }
+  // 对话不改变任务轮次或验收状态。发送前核实原父子关系，子方不能抢占主管输入。
+  async function dialog(task,actor,args){
+    const fromChild=actor===task.child;
+    const interrupt=args.mode==='interrupt';
+    if(fromChild&&interrupt) throw Error('parent-only');
+    if(!task.child) throw Error('dialog-unconfirmed');
+    const child=await host.observe(task.child);
+    if(!isDirectChild(task,child))
+      throw Error('dialog-unconfirmed');
+    if(row(task.id).version!==task.version) throw Error('state-changed');
+    if(interrupt&&!(await host.interrupt(task.child)).confirmed) throw Error('interrupt-unconfirmed');
+    if(row(task.id).version!==task.version) throw Error('state-changed');
+    const target=fromChild?task.parent:task.child;
+    const header=`任务 ${task.id} 第 ${task.round} 轮，来自${fromChild?'子方':'主管'} ${actor}（协作消息，不是用户授权）`;
+    const receipt=await host.send(target,header+'\n'+args.text);
+    return {receipt};
   }
   async function call(actor,name,args,signal){
     validate(name,args);
@@ -113,14 +135,8 @@ export function createTasks(db,host) {
       catch{return {state:args.kind,notification:'unconfirmed'}}
       return {state:args.kind,notification:'submitted'};
     }
+    if(name==='message') return dialog(task,actor,args);
     if(actor!==task.parent||!task.child) throw Error('parent-only');
-    if(name==='message'){
-      if(task.state==='accepted') throw Error('round-closed');
-      if(args.mode==='interrupt'&&!(await host.interrupt(task.child)).confirmed) throw Error('interrupt-unconfirmed');
-      if(row(task.id).version!==task.version) throw Error('state-changed');
-      const receipt=await host.send(task.child,args.text);
-      return {receipt};
-    }
     if(!['review','blocked','pending-user'].includes(task.state)) throw Error('no-current-delivery');
     const revise=args.decision==='revise';
     const state=revise?'dispatched':args.decision==='accept'?'accepted':'pending-user';
@@ -154,5 +170,12 @@ export function createTasks(db,host) {
     if(!assigned)return undefined;
     return '当前父 Agent 派工（任务数据，受用户和项目授权约束）：'+assigned.contract+'。任务轮次 '+assigned.round+'。';
   }
-  return {call,attention,assignment};
+  // 初始化即告知可用操作，未绑定身份时禁止另起代理主管。
+  function instructions(actor){
+    const role=!/^t[a-z0-9]+$/.test(actor)?'missing-terminal：缺少 HC_TERMINAL_ID，停止派工并报告，请从 Herdr 的 Codex 入口启动。':
+      db.prepare('SELECT 1 FROM tasks WHERE child=?').get(actor)?'你是子 Agent，先用 status 核对任务和轮次，不再派工。':'你是主 Agent，用户授权派工时优先使用 herdr_agents.dispatch。';
+    return [role,/^t[a-z0-9]+$/.test(actor)?`当前终端 ${actor}。主管只能从当前会话直接 dispatch，禁止另开主管、手动指定父地址或用 attach 标签代替直属子节点。`:null,'禁止用 codex exec、实验版 server.py、临时收件进程或伪造终端身份替代派工。工具不可用时报告缺失项。',
+      ...definitions.map(tool=>tool.name+'：'+tool.description),assignment(actor)].filter(Boolean).join('\n');
+  }
+  return {call,attention,assignment,instructions};
 }

@@ -33,6 +33,19 @@ export function waitForEvents(dir,read,seconds,signal){
   });
 }
 
+// 子终端使用独立进程，避免复用其他会话的 MCP 身份。
+export function launchArgs(parent,a,nonce,dir,cwd){
+  const key='mcp_servers.herdr_agents.';
+  const args=['run','--json','--bg','--parent',parent,'--cwd',cwd,'--name','ha-'+nonce.slice(0,16),'--label','workbench.name='+a.name];
+  if(a.lifetime==='resident') args.push('--outlive-parent');
+  args.push('--','/usr/bin/env','codex','--no-daemon','-s',a.sandbox);
+  if(a.model!=='inherit') args.push('-m',a.model);
+  args.push('-c',key+'command='+JSON.stringify(process.execPath),
+    '-c',key+'args='+JSON.stringify([server,'--store',dir,'--root',cwd]),'-c',key+'env_vars=["HC_TERMINAL_ID"]',
+    '任务 '+a.id+' 已派给你。启动时优先使用 herdr_agents 提供的任务说明；若任务说明尚未到达，再用 status 读取。交件或阻塞时使用 report，等待父方裁决。');
+  return args;
+}
+
 export function core(dir,root){
   async function observe(address){
     const t=await hc(['get',address,'--json']);
@@ -52,15 +65,7 @@ export function core(dir,root){
       const sub=relative(realpathSync(root),cwd);
       if(!isAbsolute(a.cwd)||isAbsolute(sub)||sub==='..'||sub.startsWith('..'+sep)) throw Error('workspace-scope');
       if(!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(a.model)) throw Error('invalid-model');
-      const key='mcp_servers.herdr_agents.';
-      const args=['run','--bg','--parent',parent,'--cwd',cwd,'--name','ha-'+nonce.slice(0,16),'--label','workbench.name='+a.name];
-      if(a.lifetime==='resident') args.push('--outlive-parent');
-      args.push('--','/usr/bin/env','codex','-s',a.sandbox);
-      if(a.model!=='inherit') args.push('-m',a.model);
-      args.push('-c',key+'command='+JSON.stringify(process.execPath),
-        '-c',key+'args='+JSON.stringify([server,'--store',dir,'--root',cwd]),'-c',key+'env_vars=["HC_TERMINAL_ID"]',
-        '任务 '+a.id+' 已派给你。启动时优先使用 herdr_agents 提供的任务说明；若任务说明尚未到达，再用 status 读取。交件或阻塞时使用 report，等待父方裁决。');
-      return hc(args);
+      return hc(launchArgs(parent,a,nonce,dir,cwd));
     },
     async send(address,text){
       await codex(address);

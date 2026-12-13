@@ -27,7 +27,7 @@ async function handle(line){
   try{
     let result;
     switch(req.method){
-      case 'initialize':result={protocolVersion:req.params?.protocolVersion??'2025-03-26',capabilities:{tools:{}},instructions:tasks.assignment(actor??''),serverInfo:{name:'herdr_agents',version:'0.1.0'}};break;
+      case 'initialize':result={protocolVersion:req.params?.protocolVersion??'2025-03-26',capabilities:{tools:{}},instructions:tasks.instructions(actor??''),serverInfo:{name:'herdr_agents',version:'0.1.0'}};break;
       case 'ping':result={};break;
       case 'tools/list':result={tools:definitions};break;
       case 'tools/call':{

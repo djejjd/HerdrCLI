@@ -8,6 +8,45 @@ import shutil
 import sys
 
 
+def configure_agents(command, search):
+    """解析本机正式入口，避免旧模板重复注入。"""
+    server = Path(__file__).resolve().parents[1] / 'herdr-agents' / 'server.mjs'
+    node = shutil.which('node', path=search)
+    key = 'mcp_servers.herdr_agents.'
+    if not server.is_file():
+        # 独立安装的模板可能指向带版本号的正式服务。
+        for arg in command:
+            if not arg.startswith(key + 'args='):
+                continue
+            try:
+                argv = json.loads(arg.split('=', 1)[1])
+            except ValueError:
+                continue
+            if isinstance(argv, list) and argv and isinstance(argv[0], str):
+                candidate = Path(argv[0])
+                if candidate.is_absolute() and candidate.name == 'server.mjs' and candidate.is_file():
+                    server = candidate
+    # 仅替换入口负责的三项，保留授权和其他模板选项。
+    prefixes = tuple(key + field + '=' for field in ('command', 'args', 'env_vars'))
+    merged = []
+    index = 0
+    while index < len(command):
+        if (command[index] in ('-c', '--config') and index + 1 < len(command)
+                and command[index + 1].startswith(prefixes)):
+            index += 2
+            continue
+        merged.append(command[index])
+        index += 1
+    if node and server.is_file():
+        command = merged + ['-c', key + 'command=' + json.dumps(node),
+                            '-c', key + 'args=' + json.dumps([str(server), '--root', os.getcwd()]),
+                            '-c', key + 'env_vars=["HC_TERMINAL_ID"]']
+    else:
+        command = merged + ['-c', key + 'command="/usr/bin/false"', '-c', key + 'enabled=false']
+        print('Herdr 正式 MCP 入口不可用，停止派工，禁止用实验版替代。', file=sys.stderr)
+    return command
+
+
 def main():
     name = Path(sys.argv[0]).name
     args = sys.argv[1:]
@@ -29,16 +68,12 @@ def main():
         if not executable:
             sys.exit(f'Herdr 找不到 {name} 的本机命令')
         command = [executable]
-    if name == 'codex' and '--no-daemon' in command and args[:1] == ['--no-daemon']:
-        args = args[1:]
     if name == 'codex' and os.getenv('HC_TERMINAL_ID'):
-        server = Path(__file__).resolve().parents[1] / 'herdr-agents' / 'server.mjs'
-        node = shutil.which('node', path=search)
-        if node and server.is_file():
-            config_key = 'mcp_servers.herdr_agents.'
-            command += ['-c', config_key + 'command=' + json.dumps(node),
-                        '-c', config_key + 'args=' + json.dumps([str(server), '--root', os.getcwd()]),
-                        '-c', config_key + 'env_vars=["HC_TERMINAL_ID"]']
+        if '--no-daemon' not in command:
+            command.append('--no-daemon')
+        if args[:1] == ['--no-daemon']:
+            args = args[1:]
+        command = configure_agents(command, search)
     os.execvp(command[0], command + args)
 
 
