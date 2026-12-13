@@ -188,3 +188,33 @@ test('只有显式启用时才为子方的对话与交件预授权',()=>{
   assert.equal(argv[argv.indexOf('--cwd')+1],contract.cwd);
   assert.ok(!launchArgs('t1',contract,'1234','/tmp/test',{cwd:contract.cwd}).some(v=>String(v).includes('approval_mode=')));
 });
+
+test('状态观测期间的并发交件不会被游标跳过',async()=>{
+  const {host,tasks}=fixture();
+  host.wait=read=>read();
+  await tasks.call('t1','dispatch',contract);
+  const pending=tasks.call('t1','status',{id:'probe'});
+  host.send=async()=>{throw Error('offline')};
+  await tasks.call('t2','report',{id:'probe',round:1,kind:'review',summary:'ok',evidence:'fixture',ruling:'无',next:'无'});
+  const state=await pending;
+  assert.equal(state.state,'dispatched');
+  const {events}=await tasks.call('t1','wait',{id:'probe',after:state.cursor,seconds:1});
+  assert.deepEqual(events.map(e=>e.kind),['review']);
+});
+
+test('权限升级通知主管，上一段迟到的失败回执不能覆盖新结果',async()=>{
+  const {host,tasks}=fixture();
+  await tasks.call('t1','dispatch',contract);
+  let rejectOld;
+  host.send=()=>new Promise((_,reject)=>{rejectOld=reject});
+  const previous=tasks.attention('t1','t2','attention');
+  host.send=async()=>({started:true});
+  await tasks.attention('t1','t2','permission');
+  const status=()=>tasks.call('t1','status',{id:'probe'});
+  assert.equal((await status()).attentionNotification,'submitted');
+  await tasks.attention('t1','t2',null);
+  await tasks.attention('t1','t2','attention');
+  rejectOld(Error('late'));
+  await previous;
+  assert.equal((await status()).attentionNotification,'submitted');
+});

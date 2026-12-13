@@ -8,7 +8,7 @@ import shutil
 import sys
 
 
-def configure_agents(command, search):
+def configure_agents(command, search, args):
     """解析本机正式入口，避免旧模板重复注入。"""
     server = Path(__file__).resolve().parents[1] / 'herdr-agents' / 'server.mjs'
     node = shutil.which('node', path=search)
@@ -28,17 +28,23 @@ def configure_agents(command, search):
             server = candidate
             if '--supervisor-first' in argv:
                 flags = ['--supervisor-first']
-    # 仅替换入口负责的三项，保留授权和其他模板选项。
+    # 子终端自带独立任务库及角色配置，不得叠加主管预授权。
+    child = any(arg.startswith(key + 'args=') and '"--store"' in arg for arg in args)
+    supervisor = {key + 'tools.' + tool + '.approval_mode="approve"'
+                  for tool in ('dispatch', 'decide', 'message')}
+
     prefixes = tuple(key + field + '=' for field in ('command', 'args', 'env_vars'))
     merged = []
     index = 0
     while index < len(command):
         if (command[index] in ('-c', '--config') and index + 1 < len(command)
-                and command[index + 1].startswith(prefixes)):
+                and (command[index + 1].startswith(prefixes) or (child and command[index + 1] in supervisor))):
             index += 2
             continue
         merged.append(command[index])
         index += 1
+    if child:
+        return merged
     if node and server.is_file():
         command = merged + ['-c', key + 'command=' + json.dumps(node),
                             '-c', key + 'args=' + json.dumps([str(server), '--root', os.getcwd(), *flags]),
@@ -75,7 +81,7 @@ def main():
             command.append('--no-daemon')
         if args[:1] == ['--no-daemon']:
             args = args[1:]
-        command = configure_agents(command, search)
+        command = configure_agents(command, search, args)
     os.execvp(command[0], command + args)
 
 

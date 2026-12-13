@@ -62,13 +62,16 @@ export function createTasks(db,host) {
     return Boolean(task.child&&task.child!==task.parent&&terminal?.address===task.child&&
       terminal.parent===task.parent&&terminal.state==='live'&&terminal.app==='codex');
   }
-  async function view(task){
-    const {nonce,contract,delivery,...meta}=task;
+  // 在异步读取终端之前，用同一条查询固定交件、提醒和游标，防止跳过并发事件。
+  async function view({id}){
+    const {nonce,contract,delivery,...meta}=db.prepare(`
+      SELECT t.*,a.kind AS attention,a.notified AS attentionNotification,
+        (SELECT MAX(seq) FROM events WHERE id=t.id) AS cursor
+      FROM tasks t LEFT JOIN attention a ON t.id=a.id WHERE t.id=?`).get(id);
     let terminal=null;
-    if(task.child) try{terminal=await host.observe(task.child)}catch{terminal={state:'unknown'}}
-    const attention=db.prepare('SELECT kind,notified FROM attention WHERE id=?').get(task.id);
-    return {...meta,directChild:isDirectChild(task,terminal),attention:attention?.kind??null,attentionNotification:attention?.notified??null,contract:JSON.parse(contract),delivery:JSON.parse(delivery),terminal,
-      cursor:db.prepare('SELECT MAX(seq) AS n FROM events WHERE id=?').get(task.id).n};
+    if(meta.child) try{terminal=await host.observe(meta.child)}catch{terminal={state:'unknown'}}
+    return {...meta,directChild:isDirectChild(meta,terminal),contract:JSON.parse(contract),
+      delivery:JSON.parse(delivery),terminal};
   }
   async function dispatch(parent,args){
     if(db.prepare('SELECT id FROM tasks WHERE child=?').get(parent)) throw Error('worker-cannot-dispatch');
@@ -147,7 +150,7 @@ export function createTasks(db,host) {
     }
     return view(updated);
   }
-  // 同一等待段只推送一次。通知失败时保留事件，由父端游标补收。
+  // 同类提醒去重，权限升级单独通知。回执仅更新自身事件。
   async function attention(parent,child,kind){
     const task=db.prepare("SELECT * FROM tasks WHERE parent=? AND child=?").get(parent,child);
     if(!task || ![null,'permission','attention'].includes(kind)) return;
@@ -155,15 +158,17 @@ export function createTasks(db,host) {
       const prev=db.prepare('SELECT kind FROM attention WHERE id=?').get(task.id)?.kind??null;
       if(prev===kind || (prev==='permission'&&kind==='attention')) return false;
       db.prepare('INSERT OR REPLACE INTO attention(id,kind,notified) VALUES(?,?,?)').run(task.id,kind,kind?'pending':null);
-      event(task.id,kind??'attention-cleared',task.round);
-      return kind!==null && prev===null;
+      const seq=event(task.id,kind??'attention-cleared',task.round).lastInsertRowid;
+      return kind===null?null:seq;
     });
     if(!notify) return;
     let result='submitted';
     try{
       await host.send(parent,'优先处理：'+task.id+'（'+child+'）'+(kind==='permission'?'正在等待权限确认。':'正在等待回应，请核实是否为权限申请。')+' 主管先核实当前状态和授权，优先在范围内调整方案。不得代批，确需用户确认时说明操作和影响。');
     }catch{result='unconfirmed'}
-    db.prepare('UPDATE attention SET notified=? WHERE id=? AND kind IS NOT NULL').run(result,task.id);
+    db.prepare(`UPDATE attention SET notified=? WHERE id=? AND kind=? AND
+      (SELECT MAX(seq) FROM events WHERE id=? AND kind IN ('attention','permission','attention-cleared'))=?`)
+      .run(result,task.id,kind,task.id,notify);
   }
   function assignment(actor) {
     const assigned=db.prepare("SELECT contract,round FROM tasks WHERE child=? AND state='dispatched'").get(actor);

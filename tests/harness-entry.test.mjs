@@ -62,3 +62,15 @@ test('安装和重装保留模板，主管只预授权派工、对话、裁决�
     assert.equal(readFileSync(template,'utf8').endsWith('保留\n'),true);
   }
 });
+
+test('子方经过 Shell 包装器不继承模板主管权限，保留独立任务库',()=>{
+  const root=mkdtempSync(join(tmpdir(),'herdr-child-'));
+  const templates=join(root,'herdr-core/templates');mkdirSync(templates,{recursive:true});
+  const command=join(root,'codex');symlinkSync(resolve('mods/native-status/harness-entry.py'),command);
+  writeFileSync(join(templates,'codex.md'),`---\ncommand: /bin/echo -c 'mcp_servers.herdr_agents.tools.dispatch.approval_mode="approve"' -c 'mcp_servers.herdr_agents.tools.decide.approval_mode="approve"'\n---\n`);
+  const result=spawnSync(command,['--no-daemon','-c','mcp_servers.herdr_agents.args=["server.mjs","--store","test"]','-c','mcp_servers.herdr_agents.tools.report.approval_mode="approve"'],{env:{...process.env,HC_TERMINAL_ID:'t2',XDG_CONFIG_HOME:root},encoding:'utf8'});
+  assert.equal(result.status,0);
+  assert.doesNotMatch(result.stdout,/tools\.(dispatch|decide)/);
+  assert.match(result.stdout,/--store.*tools.report/);
+  assert.equal(result.stdout.match(/herdr_agents.args=/g).length,1);
+});
