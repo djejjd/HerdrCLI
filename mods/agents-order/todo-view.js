@@ -25,7 +25,7 @@ function squareActivity(t) {
       .text_size(10).text_color(color).frames(sequence, 125);
     return [layer(t.border, dimFrames), layer(t.foreground, frames)];
   });
-  return div().relative().size(13).flex_none().tooltip('运行中').children(dots);
+  return div().relative().size(13).flex_none().children(dots);
 }
 
 // 将主题完成绿与次级文字色混合，让细勾在浅、深色侧栏中都柔和一些。
@@ -41,14 +41,14 @@ export function hintView(t, hint, count, open, compact = false) {
   const paths = { permission:"permission", reply:"reply", review:"review", idle:"idle", blocked:"blocked" };
   const busy = hint.icon === "working";
   const path = hint.icon === "completed" ? "mods/agents-order/completed.svg" : busy ? "mods/workspace-chrome/spinner.svg" : "mods/agents-order/" + paths[hint.icon] + ".svg";
-  const icon = svg(path).size(hint.icon === "idle" ? 14 : 13).flex_none().text_color(hint.icon === "completed" ? completedTone(t) : hint.icon === "permission" ? t.working : t.muted);
+  const icon = hint.icon === 'unknown' ? div().w(8).h(1).bg(t.muted) : svg(path).size(hint.icon === "idle" ? 14 : 13).flex_none().text_color(hint.icon === "completed" ? completedTone(t) : hint.icon === "permission" ? t.working : t.muted);
   return h_flex().gap(3).flex_none().items_center()
     .when(!compact && count > 1, el => el.id("items-" + open.id).cursor_pointer().tooltip(statusText(hint.icon))
       .on_click((_e,cx) => { cx.stop_propagation(); open.show(cx); }))
 
     .when(!compact && Boolean(hint.text), el => el.child(div().text_size(12).text_color(t.muted).child(hint.text)))
-    .child(h_flex().size(20).flex_none().items_center().justify_center().tooltip(statusText(hint.icon))
-      .child(busy && shared("agents-order.motion") === true ? squareActivity(t) : hint.icon === "completed" ? icon.tooltip("本轮已完成") : icon));
+    .child(h_flex().size(20).flex_none().items_center().justify_center().when(!open.rowTooltip, el => el.tooltip(statusText(hint.icon)))
+      .child(busy && shared("agents-order.motion") === true ? squareActivity(t) : icon));
 }
 
 export function modeHeader(t, detail, back, right) {

@@ -1,6 +1,6 @@
 <!-- 状态: active
 创建: 2026-11-13
-最后更新: 2026-12-06
+最后更新: 2026-12-10
 关联: docs/layouts/agents-order.md, docs/operations/restore-layout.md
 -->
 # HerdrCLI
@@ -13,6 +13,8 @@ HerdrCLI 为 [Herdr 桌面端](https://herdr.dev/) 提供 `agents-order` 多 Age
 
 在 macOS 上安装并打开 Herdr，确认终端可运行 `herdr-app`、`git` 和 `rsync`。已有自定义配置时，先按[安装与恢复说明](docs/operations/restore-layout.md)备份。
 
+触控板离手辅助程序使用 Xcode Command Line Tools 提供的 clang 编译。
+
 侧栏读取任务历史、校验待办来源会话时需要 Node.js（`node`），读取 Codex 子会话时需要 Python 3（`python3`）。
 
 ```bash
@@ -20,6 +22,7 @@ git clone https://github.com/djejjd/HerdrCLI.git
 cd HerdrCLI
 mkdir -p ~/.config/herdr-app/{mods,layouts}
 rsync -a mods/{agents-order,agents-order-chrome,compact-spaces,pane-grid,native-status,session-footer,magpie-status} ~/.config/herdr-app/mods/
+clang -Wall -Werror mods/agents-order/touch-lift.c -framework ApplicationServices -framework CoreFoundation -o ~/.config/herdr-app/mods/agents-order/touch-lift
 rsync -a layouts/agents-order.json ~/.config/herdr-app/layouts/
 herdr-app do layout.switch --name agents-order
 herdr-app status

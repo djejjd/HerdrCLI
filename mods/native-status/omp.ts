@@ -1,3 +1,4 @@
+import {fitQuota} from './line.mjs';
 // OMP 原生 footer 提供模型、目录和上下文；扩展只追加当前账户。
 import {quotaCache} from './quota-cache.mjs';
 export default function activate(api) {
@@ -10,7 +11,7 @@ export default function activate(api) {
     const refresh=()=>{
       const model=ctx.model;
       const rows=billing(ctx.sessionManager.getSessionId(),model?.id,JSON.stringify([model?.provider,model?.id]));
-      const next=rows.join(' · ');
+      const next=fitQuota(rows,process.stdout.columns).join(' · ');
       if (next===previous) return;
       previous=next;
       ctx.ui.setStatus('herdr-billing',next || undefined);

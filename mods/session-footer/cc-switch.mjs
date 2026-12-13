@@ -1,0 +1,138 @@
+// 会话账单只读本地请求统计。Key 累计仅向双重核实的当前站点查询。
+import {createHash} from 'node:crypto';
+import {mkdir,readFile,writeFile,open,unlink,stat,lstat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {setTimeout as delay} from 'node:timers/promises';
+import {execFile} from 'node:child_process';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
+
+const database = join(homedir(), '.cc-switch', 'cc-switch.db');
+const valid = value => typeof value === 'string' && /^[a-zA-Z0-9_.:-]{1,160}$/.test(value);
+
+// 查询通过标准输入传递，避免将会话标识放进命令行。
+function query(db, sql) {
+  return new Promise((resolve,reject) => {
+    const child = execFile('sqlite3',['-readonly','-json',db],{timeout:1500,maxBuffer:4*1024*1024},
+      (error,stdout) => error ? reject(error) : resolve(stdout));
+    child.stdin.on('error',reject);
+    child.stdin.end(sql);
+  });
+}
+
+// 按会话返回金额、待计价数与最后请求时间。现有子会话解析器仅返回 Codex。
+export async function ccFees({sessionId,program}, children, db=database) {
+  const app = program === 'dsh-tui' ? 'dsh' : program;
+  if (!valid(sessionId) || !valid(app)) return new Map();
+  const ids = [...new Set(children.map(child=>child.id).filter(id=>valid(id) && id!==sessionId))];
+  const childFilter = ids.length ? ` OR (app_type='codex' AND session_id IN ('${ids.join("','")}'))` : '';
+  const sql = `SELECT session_id,total_cost_usd,created_at FROM proxy_request_logs
+    WHERE status_code BETWEEN 200 AND 299 AND ((app_type='${app}' AND session_id='${sessionId}')${childFilter});`;
+  try {
+    const groups = new Map();
+    for (const row of JSON.parse((await query(db,sql)) || '[]')) {
+      const group = groups.get(row.session_id) ?? {amount:null,pending:0,time:0};
+      const raw = String(row.total_cost_usd ?? '').trim();
+      if (raw && Number.isFinite(Number(raw)) && Number(raw)>=0) group.amount=(group.amount ?? 0)+Number(raw);
+      else group.pending++;
+      group.time=Math.max(group.time,Number(row.created_at)*1000 || 0);
+      groups.set(row.session_id,group);
+    }
+    return groups;
+  } catch { return new Map(); }
+}
+
+// 只接受当前供应商节中的简单字符串，配置不明确时跳过网络查询。
+function activeProvider(text) {
+  const name = text.match(/^model_provider\s*=\s*"([\w-]+)"/m)?.[1];
+  if (!name) return null;
+  const section = text.split(`[model_providers.${name}]`);
+  if (section.length !== 2) return null;
+  const body = section[1].split(/\n\s*\[/)[0];
+  const base = body.match(/^\s*base_url\s*=\s*"([^"\s]+)"/m)?.[1];
+  if (!base) return null;
+  const url = new URL(base);
+  if (url.protocol!=='https:' || url.username || url.password || url.search || url.hash ||
+      !/^\/(v1\/?)?$/.test(url.pathname)) return null;
+  return {origin:url.origin,key:body.match(/^\s*experimental_bearer_token\s*=\s*"([^"\s]+)"/m)?.[1]};
+}
+
+async function currentKey() {
+  const [config,rows] = await Promise.all([
+    readFile(join(homedir(),'.codex','config.toml'),'utf8'),
+    query(database,`SELECT settings_config FROM providers WHERE app_type='codex' AND is_current=1 LIMIT 2;`)
+  ]);
+  const providers = JSON.parse(rows || '[]');
+  if (providers.length!==1) return null;
+  const settings = JSON.parse(providers[0].settings_config);
+  const active = activeProvider(config);
+  if (!active?.key || active.key!==settings.auth?.OPENAI_API_KEY ||
+      active.origin!==activeProvider(settings.config)?.origin) return null;
+  const id = createHash('sha256').update(active.origin+'\0'+active.key).digest('hex');
+  return {...active,id};
+}
+
+// 只认美元实际消费，失败也短暂缓存，避免每次刷新都请求中转站。
+async function requestTotal({origin,key}) {
+  try {
+    const response = await fetch(origin+'/v1/usage',{
+      headers:{Authorization:`Bearer ${key}`},redirect:'error',signal:AbortSignal.timeout(2200)
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const value = data.usage?.total?.actual_cost;
+    return data.unit==='USD' && Number.isFinite(value) && value>=0 ? value : null;
+  } catch { return null; }
+}
+
+async function cachedAmount(file) {
+  try {
+    const {time,amount} = JSON.parse(await readFile(file,'utf8'));
+    const age = Date.now()-time;
+    if (age>=0 && age<60000 && (amount===null || (Number.isFinite(amount) && amount>=0))) return amount;
+  } catch { /* 首次读取或缓存不完整。 */ }
+  return undefined;
+}
+
+// 同一用户的终端共享短时结果。锁持有者退出后由下一次刷新恢复。
+async function sharedTotal(target) {
+  const dir = join(tmpdir(),'herdr-key-usage-'+process.getuid());
+  await mkdir(dir,{recursive:true,mode:0o700});
+  const info = await lstat(dir);
+  if (!info.isDirectory() || info.uid!==process.getuid() || (info.mode & 0o077)) return null;
+  const file = join(dir,target.id), lock = file+'.lock';
+  const cached = await cachedAmount(file);
+  if (cached!==undefined) return cached;
+  let handle;
+  try { handle = await open(lock,'wx',0o600); }
+  catch (error) {
+    if (error.code!=='EEXIST') return null;
+    if (Date.now()-(await stat(lock)).mtimeMs>15000) await unlink(lock).catch(()=>{});
+    for (let i=0;i<24;i++) {
+      await delay(100);
+      const value = await cachedAmount(file);
+      if (value!==undefined) return value;
+    }
+    return null;
+  }
+  try {
+    const recent = await cachedAmount(file);
+    if (recent!==undefined) return recent;
+    const amount = await requestTotal(target);
+    await writeFile(file,JSON.stringify({time:Date.now(),amount}),{mode:0o600});
+    return amount;
+  } finally {
+    await handle.close().catch(()=>{});
+    await unlink(lock).catch(()=>{});
+  }
+}
+
+// 请求期间发生切换时丢弃旧结果。读取失败只隐藏 Key。
+export async function ccKeyTotal() {
+  try {
+    const target = await currentKey();
+    if (!target) return null;
+    const amount = await sharedTotal(target);
+    return (await currentKey())?.id===target.id ? amount : null;
+  } catch { return null; }
+}

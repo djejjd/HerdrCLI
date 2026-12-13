@@ -40,29 +40,43 @@ function billingSession(row,index,root,responseIds,program) {
   return null;
 }
 
-export function familyCost(text,root,children,responseIds,program) {
+export function familyCost(text,root,children,responseIds,program,local=new Map()) {
   const groups = new Map([[root,{name:'主对话',amount:null,pending:0}]]);
   for (const {id,name} of children) if (id && !groups.has(id)) groups.set(id,{name,amount:null,pending:0});
   const records = csvRecords(text);
   const header = records.next().value ?? [];
   const index = Object.fromEntries(header.map((name,position) => [name,position]));
-  const requests = new Map();
+  const requests = new Map(), latest = new Map();
   for (const row of records) {
     const session = billingSession(row,index,root,responseIds,program);
     if (!groups.has(session) || !/^2\d\d$/.test(row[index.status])) continue;
+    latest.set(session,Math.max(latest.get(session) ?? 0,Date.parse(row[index.time]) || 0));
     const raw = row[index.cost_usd]?.trim();
     const amount = raw && Number.isFinite(Number(raw)) && Number(raw)>=0 ? Number(raw) : null;
     const key = row[index.request_id] || row[index.response_id] || Symbol();
     const prior = requests.get(key);
     requests.set(key,{session:prior?.session === root ? root : session,amount:amount ?? prior?.amount ?? null});
   }
-  let total = null, pending = 0;
+
   for (const {session,amount} of requests.values()) {
     const group = groups.get(session);
-    if (amount === null) { group.pending++; pending++; }
-    else { group.amount = (group.amount ?? 0) + amount; total = (total ?? 0) + amount; }
+    if (amount === null) { group.pending++; }
+    else { group.amount = (group.amount ?? 0) + amount; }
   }
-  return {amount:total,pending,main:groups.get(root),children:[...groups.values()].slice(1)};
+  // 每个会话只使用最新的整份账单，同一秒优先保留 Magpie 原始请求记录。
+  let source = latest.has(root) ? 'magpie' : null;
+  let total = null, pending = 0;
+  for (const [id,group] of groups) {
+    const entry = local.get(id);
+    if (entry && (!latest.has(id) || entry.time > latest.get(id))) {
+      if (id === root) source = 'cc-switch';
+      group.amount = entry.amount;
+      group.pending = entry.pending;
+    }
+    pending += group.pending;
+    if (group.amount !== null) total = (total ?? 0) + group.amount;
+  }
+  return {source,amount:total,pending,main:groups.get(root),children:[...groups.values()].slice(1)};
 }
 
 export function latestBillingUsage(text,session,responseIds,program) {

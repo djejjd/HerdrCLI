@@ -1,4 +1,4 @@
-import {showFooter} from './sidebar-policy.js';
+import {showFooter, statusText} from './sidebar-policy.js';
 import {attentionCount} from './todo.js';
 import {find,narrow,toggleSidebar} from "./sidebar-toggle.js";
 import {visibleChildren} from './sidebar-policy.js';
@@ -229,12 +229,17 @@ export default class Agents extends View {
     applyModeAction(this, "todo", cx);
   }
 
-  hint(agent, compact = false) {
+  resolvedHint(agent) {
     const items = this.rowItems.byAddress.get(agent.address) ?? [];
     const hint = rowHint(agent, items);
     if (hint.icon === 'idle') hint.icon = this.completionIcons?.get(agent.address) ?? 'idle';
-    return hintView(theme(), hint, items.length,
-      { id:agent.address, show:cx => this.showItems(agent.address, cx) }, compact);
+    return {hint, count:items.length};
+  }
+
+  hint(agent) {
+    const {hint, count} = this.resolvedHint(agent);
+    return hintView(theme(), hint, count,
+      { id:agent.address, show:cx => this.showItems(agent.address, cx) });
   }
 
   refreshTodo(cx) {
@@ -351,6 +356,13 @@ export default class Agents extends View {
     });
   }
 
+  // 整行接收点击，两个窄栏视图共用同一展开入口。
+  expandSidebarRow(t) {
+    return h_flex().id("collapse").w_full().h(28).flex_none().items_center().justify_center()
+      .text_size(13).text_color(t.dim).cursor_pointer().tooltip("展开侧边栏")
+      .hover(el => el.bg(t.hover).text_color(t.foreground)).on_click(toggleSidebar).child("»");
+  }
+
   todoShell(t) {
     const selectedItems = this.detailAddress === null ? this.rowItems.unlinked
       : this.detailAddress ? this.rowItems.byAddress.get(this.detailAddress) ?? [] : this.todoState.items;
@@ -360,9 +372,7 @@ export default class Agents extends View {
       .when(this.error, (el) => el.child(div().px(12).py(4).text_size(11).text_color(t.blocked).child(this.error)))
       .child(todoBody(t, { ...this.todoState, items:selectedItems }, this.todoSelected, this.todoFailure,
         (item, cx) => this.openTodo(item, cx), this.todoScroll))
-      .when(narrow(), (el) => el.child(h_flex().h(28).items_center().justify_center()
-        .child(div().id("collapse").text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground))
-          .on_click(toggleSidebar).child("»"))));
+      .when(narrow(), el => el.child(this.expandSidebarRow(t)));
   }
 
   writeLabel(address, values) {
@@ -616,26 +626,51 @@ export default class Agents extends View {
       target: index, start: e.position.y, y: e.position.y, valid: true,
       zoom, grabOffset, centers: rowCenters(index, center, children, geometry.stride) };
     this.dragTimer?.cancel();
-    let ticks = 0;
-    this.dragTimer = cx.timer.every(16, cx => {
-      if (!this.drag) return;
-      const pos = globalThis.window?.mouse_position?.();
-      if (pos) {
-        const b = this.rootBounds;
-        if (b && (pos.x < b.x || pos.x >= b.x + b.width || pos.y < b.y || pos.y >= b.y + b.height)) {
-          this.cancelDrag(cx); return;
-        }
-        this.moveDrag(pos.y, cx);
-      }
-      if (++ticks % 8 === 0 && globalThis.window?.is_window_active?.() === false) this.cancelDrag(cx);
+    this.watchTouchLift(this.drag, cx);
+    this.dragTimer = cx.timer.every(128, cx => {
+      if (globalThis.window?.is_window_active?.() === false) this.cancelDrag(cx);
     });
     cx.notify();
+  }
+
+  // 子进程只返回离手标记；鼠标释放、超时或设备不可用时走宿主原有收尾。
+  watchTouchLift(drag, cx) {
+    cx.spawn(async cx => {
+      try {
+        const reply = await exec(appHome() + "/mods/agents-order/touch-lift", [], {timeout:30000});
+        const stage = reply.code === 0 ? reply.stdout.trim().split("\n").pop() : "device-error";
+        if (stage === "lift") this.touchLifted(drag, cx);
+        localStorage.setItem("lastLiftStage", ["lift","no-contact","released-by-system"].includes(stage) ? stage : "device-error");
+      } catch { localStorage.setItem("lastLiftStage", "device-error"); }
+    });
+  }
+
+  touchLifted(drag, cx) {
+    if (this.drag !== drag || Math.abs(drag.y - drag.start) <= 4) return;
+    drag.lifted = true;
+    cx.notify();
+  }
+
+  followPointer(e, cx) {
+    if (e.bounds) this.rootBounds = e.bounds;
+    if (!this.drag) return;
+    const b = this.rootBounds;
+    const {x,y} = e.position;
+    if (b && (x < b.x || x >= b.x + b.width || y < b.y || y >= b.y + b.height)) {
+      this.cancelDrag(cx);
+      return;
+    }
+    this.moveDrag(y, cx);
   }
 
   moveDrag(y, cx) {
     if (!this.drag) return;
     const target = dropIndex(y / this.drag.zoom - this.drag.grabOffset + 15, this.drag.centers);
     if (this.drag.y === y && this.drag.target === target) return;
+    if (this.drag.lifted) {
+      this.drag.lifted = false;
+      this.watchTouchLift(this.drag, cx);
+    }
     this.drag.y = y;
     this.drag.target = target;
     cx.notify();
@@ -645,6 +680,16 @@ export default class Agents extends View {
     this.dragTimer?.cancel();
     this.dragTimer = null;
     this.drag = null;
+    cx.notify();
+  }
+
+  // 松手后留在手柄上时隐藏提示，离开手柄后恢复。
+  hoverGrip(address, over, cx) {
+    if (over) this.hoveredHandle = address;
+    else {
+      if (this.hoveredHandle === address) this.hoveredHandle = null;
+      if (this.suppressedGrip === address) this.suppressedGrip = null;
+    }
     cx.notify();
   }
 
@@ -670,7 +715,17 @@ export default class Agents extends View {
     if (outcome === "focus") { if (d.valid) this.focusSession(d.pane); return; }
     if (outcome !== "reorder") return;
     const ids = reorderGroup(d.members, d.address, d.target);
-    if (ids) this.saveDrag(d.space, ids, cx);
+    if (ids) {
+      this.suppressedGrip = d.address;
+      this.landingTimer?.cancel();
+      this.landing = {address:d.address, space:d.space};
+      this.landingTimer = cx.timer.after(800, cx => {
+        this.landing = null;
+        this.landingTimer = null;
+        cx.notify();
+      });
+      this.saveDrag(d.space, ids, cx);
+    }
   }
 
   // 逐个写入顺序；中途失败则回滚已写标签，失败阶段只记录终端地址。
@@ -685,6 +740,7 @@ export default class Agents extends View {
           if (reply.code !== 0) throw new Error("label write failed");
         });
         if (!result.ok) {
+          if (this.landing?.space === space) this.landing = null;
           this.previews.delete(space);
           this.error = result.rollbackFailed.length
             ? `排序在 ${result.failedAt} 写入失败，${result.rollbackFailed.length} 条回滚也失败；请检查标签`
@@ -699,6 +755,7 @@ export default class Agents extends View {
   }
 
   close() {
+    this.landingTimer?.cancel();
     this.ageTimer?.cancel();
     this.readTimer?.cancel();
     this.readStates?.clear();
@@ -810,7 +867,10 @@ export default class Agents extends View {
       const key = JSON.stringify([agent.address,term?.created_ms,term?.foreground?.pid]);
       const state = this.readStates?.get(key) ?? {};
       const packet = term && childPacketFor(term,this.childPackets,false);
-      const icon = completionIcon(state,{status:agent.status, packet, now, focused:active === agent.address});
+      const icon = completionIcon(state, {
+        status:agent.status, packet, now, focused:active === agent.address,
+        otherSessionFocused:Boolean(active) && active !== agent.address,
+      });
       next.set(key,state);
       this.completionIcons.set(agent.address,icon);
       earliest = Math.min(earliest,state.deadline ?? Infinity);
@@ -960,7 +1020,11 @@ export default class Agents extends View {
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       if (collapsed) {
-        return h_flex()
+        const {hint, count} = this.resolvedHint(a);
+        const name = this.nameById.get(a.address) || more || a.program?.name || a.address;
+        const tooltip = [a.space_name || a.space, name, statusText(hint.icon)].filter(Boolean).join(' / ');
+        return h_flex().relative().tooltip(tooltip).cursor_pointer()
+          .when(a.focused, el => el.child(div().absolute().left(0).top(4).w(2).h(18).bg(t.accent)))
           .id(`ag-${a.address}`)
           .h(26)
           .px(8)
@@ -970,7 +1034,7 @@ export default class Agents extends View {
           .hover((s) => s.bg(t.hover))
           .on_click(() => this.focusSession(a.pane))
           .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(t.muted).child(String(i + 1)))
-          .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.hint(a, true)));
+          .child(h_flex().w(14).flex_none().items_center().justify_center().child(hintView(t, hint, count, {rowTooltip:true}, true)));
       }
       const attention = rowHint(a, this.rowItems.byAddress.get(a.address) ?? []).text;
       const when = this.since(a);
@@ -1023,23 +1087,22 @@ export default class Agents extends View {
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
         })
-        .when(this.drag?.address === a.address, el => el.opacity(0.35))
-        .when(this.drag?.space === a.space && this.drag?.target === i && this.drag?.address !== a.address && !isPinned,
-          el => el.border_1().border_color(t.accent))
+        .when(this.drag?.address === a.address && !this.drag.lifted, el => el.opacity(0.35))
+        .when(this.landing?.address === a.address || (this.drag?.lifted && this.drag.address === a.address && this.drag.origin !== this.drag.target), el => el
+          .child(div().absolute().left(0).top(3).bottom(3).w(3).bg(t.accent)))
         .on_click(() => { if (Date.now() - (this.lastDragEnd ?? 0) > 300) this.focusSession(a.pane); })
         .when(unified, el => el.child(h_flex().id("handle-" + a.address).w(17).h_full().flex_none().items_center().justify_center()
-          .when(!isPinned && members.length > 1, slot => slot.cursor_grab().tooltip("按住拖动排序")
-            .on_hover((over,cx) => {
-              if (over) this.hoveredHandle = a.address;
-              else if (this.hoveredHandle === a.address) this.hoveredHandle = null;
-              cx.notify();
-            })
+          .when(!isPinned && members.length > 1, slot => slot.cursor_grab()
+            .when(!this.drag && this.suppressedGrip !== a.address, grip => grip.tooltip("按住拖动排序"))
+            .on_hover((over,cx) => this.hoverGrip(a.address, over, cx))
             .on_mouse_down("left",(e,cx) => { cx.stop_propagation(); this.beginDrag(a,members,i,geometry,e,cx); }))
           .child(showGrip(a, members.length, this.hoveredHandle)
             ? svg("mods/agents-order/grip.svg").size(13).text_color(t.dim) : pic ?? div())))
         .when(!unified && !byPriority && !isPinned && members.length > 1, el => el.child(
           h_flex().id(`drag-${a.address}`).w(17).h_full().flex_none().items_center().justify_center()
-            .cursor_grab().tooltip("按住拖动排序")
+            .cursor_grab()
+            .when(!this.drag && this.suppressedGrip !== a.address, grip => grip.tooltip("按住拖动排序"))
+            .on_hover((over,cx) => this.hoverGrip(a.address, over, cx))
             .on_mouse_down("left", (e, cx) => this.beginDrag(a, members, i, geometry, e, cx))
             .child(svg("mods/agents-order/grip.svg").size(13).text_color(t.dim))))
         .when(!unified && Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
@@ -1108,12 +1171,19 @@ export default class Agents extends View {
       const ordinary = g.members.filter(a => !a.pinned);
       const indices = new Map(ordinary.map((a,i) => [a.address,i]));
       const positions = projectedPositions(g.members, drag?.address, drag?.target, heights);
+      // 拖动行的块顶点跟随指针，松手后从最后一帧过渡到实际落点。
+      const heldTop = drag && projectedPositions(g.members, null, null, heights).get(drag.address)
+        + (drag.y - drag.start) / drag.zoom;
       let total = 0;
       for (const height of Object.values(heights)) total += height;
       return [v_flex().relative().w_full().h(total)
         .children(g.members.map(a => v_flex().id(`agent-block-${a.address}`)
-          .absolute().left(0).right(0).top(positions.get(a.address)).h(heights[a.address])
-          .when(shared("agents-order.motion") === true, el => el.transition("top", {duration:190,easing:"ease-out"})).children(withKids(a, indices.get(a.address) ?? 0, a.pinned ? [] : ordinary))))];
+          .absolute().left(0).right(0).top(drag?.address === a.address && !drag.lifted ? heldTop : positions.get(a.address)).h(heights[a.address])
+          .when(drag && drag.address !== a.address && shared("agents-order.motion") === true,
+            el => el.transition("top", {duration:80,easing:"ease-out"}))
+          .children(withKids(a, indices.get(a.address) ?? 0, a.pinned ? [] : ordinary))))
+        .when(drag && !drag.lifted && drag.origin !== drag.target, el => el.child(div().absolute().left(0).right(0)
+          .top(positions.get(drag.address) - 1).h(2).bg(t.accent)))];
     };
     const projects = spaces();
     const tree = unified ? sidebarIndex(projects,list,this.rowItems.byAddress,a => this.tree(all,a.address).map(k => k.t)) : null;
@@ -1126,7 +1196,7 @@ export default class Agents extends View {
       .relative()
       .track_focus(this.focusHandle)
       .on_mouse_down("left", (e) => { if (e.bounds) this.rootBounds = e.bounds; })
-      .on_mouse_move((e, cx) => { if (e.bounds) this.rootBounds = e.bounds; if (this.drag) this.moveDrag(e.position.y, cx); })
+      .on_window_mouse_move((e, cx) => this.followPointer(e, cx))
       .on_hover((over,cx) => { if (!over && this.spaceDrag) { this.spaceDrag = null; cx.notify(); } })
       .on_mouse_up("left", (e, cx) => {
         if (this.spaceDrag) { this.spaceDrag = null; cx.notify(); }
@@ -1151,25 +1221,8 @@ export default class Agents extends View {
         div().id("unlinked-items").px(16).py(4).text_size(12).text_color(t.muted).cursor_pointer()
           .on_click((_e,cx) => this.showItems(null,cx))
           .child("事项读取异常")))
-      .when(collapsed, (el) =>
-        el.child(
-          h_flex()
-            .h(28)
-            .items_center()
-            .justify_center()
-            .child(
-              div()
-                .id("collapse")
-                .text_size(13)
-                .text_color(t.dim)
-                .hover((s) => s.text_color(t.foreground))
-                .on_click(toggleSidebar)
-                .child("»"),
-            ),
-        ),
-      )
-      .when(this.drag, el => el.child(div().id("drag-layer").absolute().inset(0).w_full().h_full()
-        .on_mouse_move((e, cx) => this.moveDrag(e.position.y, cx))
+      .when(collapsed, el => el.child(this.expandSidebarRow(t)))
+      .when(this.drag && !this.drag.lifted, el => el.child(div().id("drag-layer").absolute().inset(0).w_full().h_full()
         .on_mouse_up("left", (e, cx) => this.finishDrag(cx, e))
         .on_click((_e, cx) => cx.stop_propagation())
         .child(h_flex().absolute().left(8).right(8)

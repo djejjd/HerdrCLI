@@ -2,6 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, agents, theme, run, window, keys, props, focused, terminals, exec, checking, appHome, openOverlay } from "herdr";
 
+import { accountGroups } from './accounts.js';
 import { quotaSelection, quotaReadings, modelReadingKey, rememberModelReading } from './model.js';
 
 // 只展示固定短语，避免把子进程响应中的自由文本带进弹窗。
@@ -18,6 +19,11 @@ const failureReasons = new Map([
 export default class WorkspaceStatus extends View {
   init(_props, cx) {
     this.cards = [];
+    if (props()?.accounts) {
+      this.filter='Active';
+      if (!checking()) this.loadAccounts(cx);
+      return;
+    }
     this.modelReadings = new Map();
     this.quotaFailures = [];
     this.routeFailures = [];
@@ -71,6 +77,60 @@ export default class WorkspaceStatus extends View {
         if (!this.closed) cx.notify();
       }
     });
+  }
+
+  // 打开总览时核实本机活跃终端，最多两个并发读取，关闭后停止派发。
+  loadAccounts(cx) {
+    const live=()=>terminals().filter(term=>term.state==='live' && /^t[a-z0-9]+$/i.test(term.address));
+    const identity=term=>JSON.stringify([term.address,term.created_ms,term.foreground?.pid,term.report?.session_id,term.labels?.['workbench.footer.binding']]);
+    cx.spawn(async ctx=>{
+      const reader=appHome()+'/mods/session-footer/read.mjs';
+      const read=async(address,mode)=>{
+        const result=await exec('node',[reader,address,mode],{timeout:14000});
+        if (result.code!==0) throw new Error('read');
+        return JSON.parse(result.stdout);
+      };
+      try {
+        const {cards}=await read('quota','quota');
+        if (!Array.isArray(cards)) throw new Error('quota');
+        const queue=live().filter(term=>term.foreground?.pid);
+        const routes=[];
+        const worker=async()=>{
+          while (queue.length && !this.closed) {
+            const term=queue.shift();
+            try {
+              const {route}=await read(term.address,'active-account');
+              if (route?.usage) routes.push({key:identity(term),route});
+            } catch { this.partial=true; }
+          }
+        };
+        await Promise.all([worker(),worker()]);
+        const current=new Set(live().map(identity));
+        this.groups=accountGroups(cards,routes.filter(item=>current.has(item.key)).map(item=>item.route));
+      } catch { this.accountError=true; }
+      if (!this.closed) ctx.notify();
+    });
+  }
+
+  accountPanel(t) {
+    const panel=v_flex().size_full().p(12).gap(6).bg(t.popover).text_color(t.foreground).overflow_y_scrollbar();
+    if (!this.groups) return panel.child(this.accountError?'额度读取失败':'…');
+    const active=this.groups.filter(group=>group.count);
+    const tabs=h_flex().gap(8);
+    for (const [label,count] of [['Active',active.length],['All',this.groups.length]]) {
+      tabs.child(div().id('accounts-'+label).px(5).rounded(4).cursor_pointer()
+        .when(this.filter===label,el=>el.bg(t.selected))
+        .on_click((_event,cx)=>{this.filter=label;cx.notify();}).child(label+' '+count));
+    }
+    panel.child(tabs);
+    for (const {card,count} of this.filter==='Active'?active:this.groups) {
+      panel.child(h_flex().gap(8).items_center()
+        .child(div().flex_1().truncate().child(card.alias || card.user || card.name || card.provider))
+        .child(this.readingsView(t,quotaReadings(card)))
+        .when(count>0,el=>el.child(div().text_color(t.muted).child('×'+count))));
+    }
+    if (this.partial) panel.child(div().text_color(t.dim).child('部分会话读取失败'));
+    return panel;
   }
 
   readingsView(t, readings, details = false) {
@@ -165,6 +225,7 @@ export default class WorkspaceStatus extends View {
 
   render() {
     const t = theme();
+    if (props()?.accounts) return this.accountPanel(t);
     if (props()?.details) return this.detailPanel(t, props().details);
     const space = spaces().find(s => s.active);
     const list = agents();

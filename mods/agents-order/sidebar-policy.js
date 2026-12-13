@@ -1,5 +1,5 @@
 export function statusText(state) {
-  return {working:'运行中',permission:'待授权',reply:'待回应',review:'待审核',idle:'空闲',blocked:'阻塞',completed:'本轮已完成'}[state] || '状态未知';
+  return {unknown:'尚未收到状态',working:'运行中',permission:'待授权',reply:'待回应',review:'待审核',idle:'空闲',blocked:'阻塞',completed:'本轮已完成'}[state] || '状态未知';
 }
 
 // 父方在本终端确认临时子项的完成版本，父身份变化、接管或恢复时重新展示。
