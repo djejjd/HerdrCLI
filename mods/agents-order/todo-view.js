@@ -23,7 +23,7 @@ function squareActivity(t) {
     // 两种亮度共用字形、字号和基线，每一帧只显示其中一个。
     const layer = (color, sequence) => div().absolute().left(x).top(y - 5)
       .text_size(10).text_color(color).frames(sequence, 125);
-    return [layer(t.border, dimFrames), layer(t.foreground, frames)];
+    return [layer(t.border, dimFrames), layer(t.accent, frames)];
   });
   return div().relative().size(13).flex_none().children(dots);
 }
@@ -36,17 +36,18 @@ function completedTone(t) {
     .toString(16).padStart(2, '0')).join('');
 }
 
-// 行尾轻提示使用同一笔画和字号；仅授权使用提醒色。
+// 只显示状态图标，文字放在提示中，多条事项仍可点击展开。
 export function hintView(t, hint, count, open, compact = false) {
   const paths = { permission:"permission", reply:"reply", review:"review", idle:"idle", blocked:"blocked" };
   const busy = hint.icon === "working";
   const path = hint.icon === "completed" ? "mods/agents-order/completed.svg" : busy ? "mods/workspace-chrome/spinner.svg" : "mods/agents-order/" + paths[hint.icon] + ".svg";
-  const icon = hint.icon === 'unknown' ? div().w(8).h(1).bg(t.muted) : svg(path).size(hint.icon === "idle" ? 14 : 13).flex_none().text_color(hint.icon === "completed" ? completedTone(t) : hint.icon === "permission" ? t.working : t.muted);
+  const tone = {working:t.accent,reply:t.working,permission:t.working,blocked:t.blocked,review:t.accent,completed:completedTone(t)};
+  const icon = hint.icon === 'unknown' ? div().w(8).h(1).bg(t.muted)
+    : svg(path).size(hint.icon === 'idle' ? 14 : 13).flex_none().text_color(tone[hint.icon] ?? t.muted);
   return h_flex().gap(3).flex_none().items_center()
     .when(!compact && count > 1, el => el.id("items-" + open.id).cursor_pointer().tooltip(statusText(hint.icon))
       .on_click((_e,cx) => { cx.stop_propagation(); open.show(cx); }))
 
-    .when(!compact && Boolean(hint.text), el => el.child(div().text_size(12).text_color(t.muted).child(hint.text)))
     .child(h_flex().size(20).flex_none().items_center().justify_center().when(!open.rowTooltip, el => el.tooltip(statusText(hint.icon)))
       .child(busy && shared("agents-order.motion") === true ? squareActivity(t) : icon));
 }

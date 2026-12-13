@@ -34,16 +34,16 @@ test('两个隔离的宿主模组使用一致的折叠入口与宽度策略', as
   }
 });
 
-test('顶栏、底栏和设置弹窗使用随项目安装的个人模组', async () => {
+test('单行工具栏和树占满侧栏，设置弹窗使用项目模组', async () => {
   const {readFile} = await import('node:fs/promises');
   const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
   const layout = JSON.parse(await read('layouts/agents-order.json'));
   const sidebar = layout.children.find(node => node.id === 'sidebar');
-  for (const id of ['brand', 'sidebar-footer']) {
-    assert.equal(sidebar.children.find(node => node.id === id).content.mod, 'agents-order-chrome');
-  }
+  assert.deepEqual(sidebar.children.map(node=>node.id),['brand','sidebar-lists']);
+  assert.equal(sidebar.children[0].content.mod,'agents-order-chrome');
+  assert.equal(sidebar.children[0].size.px,42);
   const chrome = await read('mods/agents-order-chrome/main.js');
-  assert.match(chrome, /openOverlay\(\{mod:'agents-order-chrome'/);
+  assert.match(chrome, /mod:\s*['"]agents-order-chrome['"]/);
 });
 
 test('未上报状态显示未知，已确认空闲和待审批仍优先按实际状态显示', async () => {

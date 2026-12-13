@@ -1,5 +1,6 @@
 import {showFooter, statusText} from './sidebar-policy.js';
-import {attentionCount} from './todo.js';
+import {attentionItems} from './todo.js';
+import {navigate,workspaceState} from './navigation.js';
 import {find,narrow,toggleSidebar} from "./sidebar-toggle.js";
 import {visibleChildren} from './sidebar-policy.js';
 import { childRows, childReadTargets, updateChildPackets, childPacketFor } from './harness-kids.js';
@@ -16,6 +17,8 @@ import { hintView, modeHeader, todoBody, todoRefreshIcon, statusIcon } from "./t
 import { displayName, validateName, validateEdit, tabSyncPlan, commitName, focusIfOpen, autoNameCandidate, shouldAutoName } from "./names.js";
 
 const TAB_ECHOES = "agents.rename.pendingTabEchoes";
+// 展开态绘制、拖动浮层和命中计算共用尺寸。
+const ROW_HEIGHT = 32, ROW_GAP = 8, CHILD_HEIGHT = 32;
 const warnTabSync = () => notify({title:"任务名已保存", body:"标签页名称未同步", level:"warning"});
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
@@ -83,6 +86,8 @@ export default class Agents extends View {
     try { this.spacePins = new Set(JSON.parse(localStorage.getItem("sidebar.spacePins") ?? "[]")); }
     catch { this.spacePins = new Set(); }
     this.configuredMachines = [];
+    // shared 会跨进程重启保留，初始化时跳过旧请求。
+    this.navigationSeq = shared('sidebar.navigation')?.seq;
     if (props()?.tree && !checking()) {
       this.refreshChildRows(cx);
       this.childTimer = cx.timer.every(10000, cx => this.refreshChildRows(cx));
@@ -112,7 +117,6 @@ export default class Agents extends View {
     this.todoScroll = ScrollHandle.new();
     this.autoNamePending = new Set();
     this.autoNameTries = new Map();
-    this.ageTimer = cx.timer.every(30000, (cx) => cx.notify());
     if (!checking()) {
       this.todoTimer = cx.timer.every(2000, (cx) => this.refreshTodo(cx));
       this.refreshTodo(cx);
@@ -334,9 +338,9 @@ export default class Agents extends View {
 
   todoShell(t) {
     const selectedItems = this.detailAddress === null ? this.rowItems.unlinked
-      : this.detailAddress ? this.rowItems.byAddress.get(this.detailAddress) ?? [] : this.todoState.items;
+      : this.detailAddress ? this.rowItems.byAddress.get(this.detailAddress) ?? [] : this.pendingItems;
     return v_flex().relative().track_focus(this.focusHandle).size_full().min_h(0)
-      .bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
+      .bg(t.chrome).text_size(13)
       .child(modeHeader(t, cx => applyModeAction(this, "agents", cx), todoRefreshIcon(t, cx => this.refreshTodo(cx))))
       .when(this.error, (el) => el.child(div().px(12).py(4).text_size(11).text_color(t.blocked).child(this.error)))
       .child(todoBody(t, { ...this.todoState, items:selectedItems }, this.todoSelected, this.todoFailure,
@@ -463,24 +467,18 @@ export default class Agents extends View {
   }
 
   openRowMenu(address) {
-    openOverlay({ mod: "agents-order", kind: "popup", width: 148, props: { rowMenu: address } });
+    openOverlay({ mod: "agents-order", kind: "popup", width: 182, props: { rowMenu: address } });
   }
 
   rowMenu(t, address) {
     const agent = sidebarAgents(agents(), terminals(), panes(), spaces(), true).find(a => a.address === address);
-    const item = (label, action) => div().id(label).px(8).py(6).text_size(12.5).cursor_pointer()
-      .hover(el => el.bg(t.hover)).on_click(() => { closeOverlay(props().overlay); action(); }).child(label);
-    return v_flex().p(4).bg(t.raised)
-      .child(item("重命名", () => this.renameByAddress(address)))
-      .when(Boolean(agent), el => el.child(item(agent?.pinned ? "取消置顶" : "置顶",
+    const item = (glyph,label, action) => h_flex().id(label).px(9).gap(9).h(32).rounded(6).items_center().text_size(13).cursor_pointer()
+      .hover(el => el.bg(t.hover)).on_click(() => { closeOverlay(props().overlay); action(); })
+      .child(svg(`mods/workspace-chrome/${glyph}.svg`).size(14).text_color(t.muted)).child(label);
+    return v_flex().p(5).bg(t.popover).text_color(t.foreground)
+      .child(item('square-pen',"重命名", () => this.renameByAddress(address)))
+      .when(Boolean(agent), el => el.child(item(agent?.pinned?'pin-off':'pin',agent?.pinned ? "取消置顶" : "置顶",
         () => run("terminal.pin", { terminal: address, pinned: !agent.pinned }))));
-  }
-
-  renameButton(address, t) {
-    return h_flex().id(`rename-${address}`).w(16).h(16).flex_none().items_center().justify_center()
-      .text_color(t.dim).opacity(1).tooltip("修改任务名").cursor_pointer()
-      .on_click((_e, cx) => { cx.stop_propagation(); this.renameByAddress(address); })
-      .child(svg("mods/agents-order/pencil.svg").size(14).text_color(t.dim));
   }
 
   renameByAddress(address) {
@@ -499,23 +497,22 @@ export default class Agents extends View {
       ...all.filter(t => t.address !== address && t.parent && (!space || agents().find(a => a.address === t.parent)?.space === space))
         .map(t => storedNames.get(t.address) || t.name || t.program?.name || ""),
     ].filter(Boolean);
-    openOverlay({ mod: "agents-order", kind: "dialog", width: 340, props: { rename: true, address, name, siblings } });
+    openOverlay({ mod: "agents-order", kind: "dialog", width: 390, props: { rename: true, address, name, siblings } });
   }
 
   renameView() {
     const t = theme(), p = props(), busy = this.renameBusy;
     const button = (id, text, primary, action) => h_flex().id(id).h(28).px(10).items_center().rounded(6)
-      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
-      .text_color(primary ? t.solid_foreground : t.foreground).text_size(11.5).font_medium().cursor_pointer()
+      .border_1().border_color(primary ? t.accent : t.input).bg(primary ? t.accent : t.raised)
+      .text_color(primary ? t.accent_foreground : t.foreground).text_size(13).font_medium().cursor_pointer()
       .hover(s => s.opacity(0.88)).on_click(action).child(text);
     return v_flex().id("rename-dialog").w_full().bg(t.popover).text_color(t.foreground)
       .track_focus(this.handle)
-      .child(v_flex().p(14)
-        .child(h_flex().items_center()
-          .child(div().flex_1().text_size(13.5).font_semibold().child("修改任务名"))
-          .child(div().text_size(10.5).text_color(t.dim).child("Esc")))
-        .child(div().pt(3).text_size(10.5).text_color(t.dim).child("同一 Space 内不能重名；留空需再次确认清空"))
-        .child(Input.new(this.input).h(32).px(9).rounded(7).text_size(12.5)
+      .child(v_flex().p(17)
+        .child(h_flex().items_center().pb(12)
+          .child(div().flex_1().text_size(15).font_semibold().child("修改任务名"))
+          .child(button('close-name',svg('mods/workspace-chrome/x.svg').size(13),false,()=>closeOverlay(p.overlay))))
+        .child(Input.new(this.input).h(36).px(10).rounded(6).text_size(13)
           .border_1().border_color(this.inputFocused ? t.accent : t.input).bg(t.background).text_color(t.foreground))
         .child(div().pt(6).h(16).text_size(10.5).text_color(this.renameError ? t.blocked : t.dim)
           .child(this.renameError || (this.renameClearConfirm ? "再次点击“确认清空”将移除任务名" : "")))
@@ -554,7 +551,7 @@ export default class Agents extends View {
     if (!this.previews.size) return;
     const ranks = Object.fromEntries(all.map(t => [t.address, t.labels?.["workbench.order"]]));
     for (const [space, preview] of this.previews) {
-      const actual = orderedGroup(list.filter(a => a.space === space && !a.pinned), ranks);
+      const actual = orderedGroup(list.filter(a => a.space === space && Boolean(a.pinned) === preview.pinned), ranks);
       const same = actual.length === preview.ids.length && actual.every((a, i) => a.address === preview.ids[i]);
       if (same || (!this.busy.has(space) && Date.now() - preview.at > 2000)) this.previews.delete(space);
     }
@@ -564,12 +561,16 @@ export default class Agents extends View {
     if (this.busy.has(a.space) || members.length < 2) return;
     this.focusHandle.focus();
     const zoom = Number(settings().zoom) || 1;
-    const grabOffset = (e.local_position?.y ?? 15 * zoom) / zoom;
-    const center = e.position.y / zoom - grabOffset + 15;
+    const grabOffset = (e.local_position?.y ?? ROW_HEIGHT / 2 * zoom) / zoom;
+    const center = e.position.y / zoom - grabOffset + ROW_HEIGHT / 2;
     const children = members.map(geometry.childCount);
+    const centers = rowCenters(index, center, children, geometry.stride, geometry.childHeight);
+    const top = centers[0] - ROW_HEIGHT / 2;
+    const bottom = top + children.reduce((height,n) => height + geometry.stride + n * geometry.childHeight, 0);
     this.drag = { address: a.address, pane: a.pane, space: a.space, members, origin: index,
       target: index, start: e.position.y, y: e.position.y, valid: true,
-      zoom, grabOffset, centers: rowCenters(index, center, children, geometry.stride) };
+      zoom, grabOffset, pinned: Boolean(a.pinned),
+      top, bottom, centers };
     this.dragTimer?.cancel();
     this.watchTouchLift(this.drag, cx);
     this.dragTimer = cx.timer.every(128, cx => {
@@ -610,7 +611,7 @@ export default class Agents extends View {
 
   moveDrag(y, cx) {
     if (!this.drag) return;
-    const target = dropIndex(y / this.drag.zoom - this.drag.grabOffset + 15, this.drag.centers);
+    const target = dropIndex(y / this.drag.zoom - this.drag.grabOffset + ROW_HEIGHT / 2, this.drag.centers);
     if (this.drag.y === y && this.drag.target === target) return;
     if (this.drag.lifted) {
       this.drag.lifted = false;
@@ -652,9 +653,10 @@ export default class Agents extends View {
     this.lastDragEnd = releaseTime(d, this.lastDragEnd ?? 0, Date.now());
     const rows = sidebarAgents(agents(), terminals(), panes(), spaces(), Boolean(props()?.tree));
     const current = new Map(rows.map(a => [a.address, a]));
-    d.valid = d.members.every(a => {
+    const y = point.y / d.zoom;
+    d.valid = y >= d.top && y < d.bottom && d.members.every(a => {
       const live = current.get(a.address);
-      return live?.space === d.space && !live.pinned;
+      return live && live.space === d.space && Boolean(live.pinned) === d.pinned;
     });
     const outcome = dragDecision({ dy: d.y - d.start, origin: d.origin, target: d.target, valid: d.valid });
     if (outcome === "focus") { if (d.valid) this.focusSession(d.pane); return; }
@@ -669,14 +671,14 @@ export default class Agents extends View {
         this.landingTimer = null;
         cx.notify();
       });
-      this.saveDrag(d.space, ids, cx);
+      this.saveDrag(d.space, ids, cx, d.pinned);
     }
   }
 
   // 逐个写入顺序；中途失败则回滚已写标签，失败阶段只记录终端地址。
-  saveDrag(space, ids, cx) {
+  saveDrag(space, ids, cx, pinned) {
     const previous = Object.fromEntries(terminals().map(t => [t.address, t.labels?.["workbench.order"] ?? ""]));
-    this.previews.set(space, { ids, at: Date.now() });
+    this.previews.set(space, { ids, pinned, at: Date.now() });
     this.busy.add(space);
     cx.spawn(async cx => {
       try {
@@ -701,7 +703,6 @@ export default class Agents extends View {
 
   close() {
     this.landingTimer?.cancel();
-    this.ageTimer?.cancel();
     this.readTimer?.cancel();
     this.readStates?.clear();
     this.spaceDrag = null;
@@ -746,7 +747,7 @@ export default class Agents extends View {
       .pl(39)
       .pr(8)
       .rounded(8)
-      .h(26)
+      .h(CHILD_HEIGHT)
       .flex_none()
       .gap(0)
       .items_center()
@@ -761,7 +762,7 @@ export default class Agents extends View {
         if (k.labels?.['workbench.child.kind']==='chat') return run('terminal.keep',{terminal:k.address,place:'tab'});
         this.peek(k.address);
       })
-      .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+      .children(s.lines.map(l => div().self_start().mt(-ROW_GAP).w(9).h(CHILD_HEIGHT / 2 + ROW_GAP).mr(4).flex_none()
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
@@ -830,9 +831,21 @@ export default class Agents extends View {
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
     const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
-    if (props()?.tree) {
-      const count = this.todoState.kind === 'ready'
-        ? attentionCount(this.todoState.items, spaces().map(s => s.id), all) : null;
+    const projects = spaces();
+    const machine = workspaceState(this,projects,[...machines(),...this.configuredMachines]);
+    this.pendingItems = attentionItems(this.todoState.items??[],projects.map(s=>s.id),all);
+    if (props()?.tree && !checking()) {
+      const request=shared('sidebar.navigation');
+      if (request && request.seq!==this.navigationSeq) {
+        this.navigationSeq=request.seq;
+        navigate(this,request,{spaces:projects,run,cx});
+        cx.notify();
+      }
+      if (this.machineSnapshot!==JSON.stringify(machine)) {
+        this.machineSnapshot=JSON.stringify(machine);
+        setShared('sidebar.machineState',machine);
+      }
+      const count = this.todoState.kind === 'ready' ? this.pendingItems.length : null;
       if (shared('sidebar.attentionCount') !== count) setShared('sidebar.attentionCount',count);
     }
     this.rowItems = groupRowItems(this.todoState.items ?? [], new Set([...list.map(a => a.address), ...nested]), this.todoVerified);
@@ -855,15 +868,15 @@ export default class Agents extends View {
     }
     const virtualRow = (kid, index, siblings) => {
       const names = {working:'运行中',permission:'待授权',reply:'待回应',review:'待审核',idle:'空闲',blocked:'阻塞',unknown:'状态未知',completed:'本轮已完成'};
-      return h_flex().relative().pl(38).pr(8).h(26).flex_none().gap(5).items_center().tooltip(names[kid.state])
+      return h_flex().relative().pl(38).pr(8).h(CHILD_HEIGHT).flex_none().gap(5).items_center().tooltip(names[kid.state])
         .when(Boolean(kid.id),el=>el.id('internal-'+kid.id).cursor_pointer().on_click(()=>this.openTaskRecord({name:kid.name,summary:['Codex 内部任务',names[kid.state],kid.model,...(kid.events ?? [])].filter(Boolean).join('\n')})))
-        .child(div().absolute().left(17).top(index === 0 ? -4 : 0).bottom(index === siblings.length - 1 ? 12 : 0).w(1).bg(t.border))
-        .child(div().absolute().left(17).top(13).w(14).h(1).bg(t.border))
+        .child(div().absolute().left(17).top(index === 0 ? -ROW_GAP : 0).bottom(index === siblings.length - 1 ? CHILD_HEIGHT / 2 : 0).w(1).bg(t.border))
+        .child(div().absolute().left(17).top(CHILD_HEIGHT / 2).w(14).h(1).bg(t.border))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child([kid.name,kid.model].filter(Boolean).join(' · ')))
         .child(['unknown','blocked'].includes(kid.state) ? h_flex().size(20).items_center().justify_center().child(kid.state === 'unknown' ? div().w(8).h(1).bg(t.muted) : statusIcon('blocked',t)) : hintView(t,{icon:kid.state},0,{},true));
     };
     const geometry = {
-      stride: 34,
+      stride: ROW_HEIGHT + ROW_GAP, childHeight: CHILD_HEIGHT,
       childCount: a => this.folded.has(a.address) ? 0 : this.tree(all, a.address).length + (virtual.get(a.address)?.length ?? 0),
     };
     const withKids = (a, i, members) => {
@@ -965,17 +978,17 @@ export default class Agents extends View {
       const singleName = storedName || (more && more !== a.address ? more : '') || a.program?.name || name;
       return h_flex()
         .id(`ag-${a.address}`)
-        .px(8)
-        .h(30)
-        .mb(4)
+        .pl(8).pr(4)
+        .h(ROW_HEIGHT)
+        .mb(ROW_GAP)
         .relative()
-        .child(div().absolute().left(-8).top(15)
-          .w(8).h(1).bg(t.border))
+        .child(div().absolute().left(-9).top(16)
+          .w(9).h(1).bg(t.border))
         .flex_none()
         .rounded(8)
         .items_center()
-        .gap(7)
-        .when(a.focused, (el) => el.bg(t.selected))
+        .gap(4)
+        .when(a.focused, (el) => el.bg(t.selected).child(div().absolute().left(0).top(7).w(2).h(18).bg(t.accent)))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .on_mouse_down("right", (_e,cx) => { cx.stop_propagation(); this.openRowMenu(a.address); })
@@ -989,28 +1002,30 @@ export default class Agents extends View {
           .child(div().absolute().left(0).top(3).bottom(3).w(3).bg(t.accent)))
         .on_click(() => { if (Date.now() - (this.lastDragEnd ?? 0) > 300) this.focusSession(a.pane); })
         .child(h_flex().id("handle-" + a.address).w(17).h_full().flex_none().items_center().justify_center()
-          .when(!isPinned && members.length > 1, slot => slot.cursor_grab()
+          .when(members.length > 1, slot => slot.cursor_grab()
             .when(!this.drag && this.suppressedGrip !== a.address, grip => grip.tooltip("按住拖动排序"))
             .on_hover((over,cx) => this.hoverGrip(a.address, over, cx))
             .on_mouse_down("left",(e,cx) => { cx.stop_propagation(); this.beginDrag(a,members,i,geometry,e,cx); }))
           .child(showGrip(a, members.length, this.hoveredHandle)
-            ? svg("mods/agents-order/grip.svg").size(13).text_color(t.dim) : pic ?? div()))
+            ? svg("mods/agents-order/grip.svg").size(13).text_color(t.dim)
+            : pic ?? div()))
         .child(h_flex().flex_1().min_w(0).gap(4).items_center()
-          .child(div().min_w(0).truncate().font_semibold().tooltip([singleName, a.program?.name, a.address].filter(Boolean).join(' · ')).child(singleName)))
+          .child(div().min_w(0).truncate().when(a.focused,el=>el.font_semibold())
+            .text_color(!a.focused && a.program?.agent===false?t.muted:t.foreground)
+            .tooltip([singleName, a.program?.name, a.address].filter(Boolean).join(' · ')).child(singleName)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .child(this.renameButton(a.address, t).opacity(this.hovered === a.address ? 1 : 0)
-          .when(shared("agents-order.motion") === true, el => el.transition("opacity", {duration:130,easing:"ease-out"})))
-        .child(pin)
+        .when(isPinned || this.hovered===a.address,el=>el.child(pin))
         .when(a.program?.agent !== false, el => el.child(this.hint(a)));
     };
 
     const groupRows = g => {
       const heights = Object.fromEntries(g.members.map(a => [
-        a.address, geometry.stride + geometry.childCount(a) * 26,
+        a.address, geometry.stride + geometry.childCount(a) * geometry.childHeight,
       ]));
       const drag = this.drag?.space === g.members[0]?.space ? this.drag : null;
+      const pinnedRows = g.members.filter(a => a.pinned);
       const ordinary = g.members.filter(a => !a.pinned);
-      const indices = new Map(ordinary.map((a,i) => [a.address,i]));
+      const indices = new Map([pinnedRows,ordinary].flatMap(rows => rows.map((a,i) => [a.address,i])));
       const positions = projectedPositions(g.members, drag?.address, drag?.target, heights);
       // 拖动行的块顶点跟随指针，松手后从最后一帧过渡到实际落点。
       const heldTop = drag && projectedPositions(g.members, null, null, heights).get(drag.address)
@@ -1022,15 +1037,14 @@ export default class Agents extends View {
           .absolute().left(0).right(0).top(drag?.address === a.address && !drag.lifted ? heldTop : positions.get(a.address)).h(heights[a.address])
           .when(drag && drag.address !== a.address && shared("agents-order.motion") === true,
             el => el.transition("top", {duration:80,easing:"ease-out"}))
-          .children(withKids(a, indices.get(a.address) ?? 0, a.pinned ? [] : ordinary))))
+          .children(withKids(a, indices.get(a.address) ?? 0, a.pinned ? pinnedRows : ordinary))))
         .when(drag && !drag.lifted && drag.origin !== drag.target, el => el.child(div().absolute().left(0).right(0)
           .top(positions.get(drag.address) - 1).h(2).bg(t.accent)))];
     };
-    const projects = spaces();
     const tree = sidebarIndex(projects,list,this.rowItems.byAddress,a => this.tree(all,a.address).map(k => k.t));
     const projectAgents = members => groupRows({members});
     const rows = collapsed ? list.flatMap(withKids)
-      : sidebarRows(t,projects,[...machines(),...this.configuredMachines],tree,this,projectAgents);
+      : sidebarRows(t,projects,machine,tree,this,projectAgents);
 
     return v_flex()
       .relative()
@@ -1047,8 +1061,6 @@ export default class Agents extends View {
       .size_full()
       .min_h(0)
       .bg(t.chrome)
-      .border_t(1)
-      .border_color(t.border)
       .text_size(13)
       .when(this.error, el => el.child(div().px(12).py(4).text_size(11).text_color(t.blocked).child(this.error)))
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
@@ -1062,7 +1074,7 @@ export default class Agents extends View {
         .on_mouse_up("left", (e, cx) => this.finishDrag(cx, e))
         .on_click((_e, cx) => cx.stop_propagation())
         .child(h_flex().absolute().left(8).right(8)
-          .top((this.drag.y - (this.rootBounds?.y ?? 0)) / this.drag.zoom - this.drag.grabOffset).h(30).px(8).gap(9)
+          .top((this.drag.y - (this.rootBounds?.y ?? 0)) / this.drag.zoom - this.drag.grabOffset).h(ROW_HEIGHT).px(8).gap(9)
           .items_center().rounded(8).bg(t.raised).border_1().border_color(t.accent).shadow_2xl()
           .child(svg("mods/agents-order/grip.svg").size(13).text_color(t.accent))
           .child(div().truncate().text_color(t.foreground).child(detail.get(this.drag.address) ?? "Agent")))));
