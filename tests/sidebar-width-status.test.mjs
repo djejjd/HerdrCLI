@@ -53,3 +53,11 @@ test('未上报状态显示未知，已确认空闲和待审批仍优先按实�
   assert.equal(rowHint({status:'unknown'}, [{displayState:'needs_user', kind:'授权'}]).icon, 'permission');
   assert.equal(statusText('unknown'), '尚未收到状态');
 });
+
+test('设置菜单保留应用设置和添加机器，移除用量弹窗入口', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const source = await readFile(new URL('../mods/agents-order-chrome/main.js',import.meta.url),'utf8');
+  assert.doesNotMatch(source,/usage-accounts|accounts:\s*true/);
+  assert.match(source,/entry\('app-settings'/);
+  assert.match(source,/entry\('add-machine'/);
+});

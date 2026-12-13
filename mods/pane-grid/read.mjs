@@ -9,23 +9,24 @@ import {nativeQuota} from '../session-footer/native-quota.js';
 const native=process.argv[4]==='native';
 const run = promisify(execFile);
 const reader = fileURLToPath(new URL('../session-footer/read.mjs', import.meta.url));
-const quota = fetch('http://127.0.0.1:3425/v1/magpie/quotas?kept=1',{signal:AbortSignal.timeout(2600),redirect:'error'})
+const tailRead = native ? footerAccounts().catch(()=>null) : null;
+const quota = () => fetch('http://127.0.0.1:3425/v1/magpie/quotas?kept=1',{signal:AbortSignal.timeout(2600),redirect:'error'})
   .then(response => response.ok ? response.json() : null).then(result => Array.isArray(result?.data) ? result.data : []).catch(() => []);
 const routeRead = run(process.execPath,[reader,process.argv[2],native?'native-quota':'fee',process.argv[4] ?? '',process.argv[3]],{timeout:10000})
   .then(({stdout}) => JSON.parse(stdout)).catch(() => ({}));
-const [cards,{route,reason}] = await Promise.all([quota,routeRead]);
+const {route,reason} = await routeRead;
+const cc = route?.source==='cc-switch' || route?.bill?.source==='cc-switch';
+const cards = cc || (native && (!route?.usage || route.usage.keyId)) ? [] : await quota();
 if (native) {
   const billing=route?.sessionId===process.argv[2] ? nativeQuota(cards,route.usage,process.argv[5],Number(process.argv[6] || 0)) : [];
   if (route?.sessionId===process.argv[2] && route.bill) {
-    if (Number.isFinite(route.keyTotal)) billing.unshift(`Current Key $${route.keyTotal.toFixed(2)}`);
+    if (Number.isFinite(route.keyTotal)) billing.unshift(`Key $${route.keyTotal.toFixed(2)}`);
     const [fee] = feeRows(route.bill);
-    if (fee) billing.unshift(`Session ${fee==='待计价' ? 'pending' : fee}`);
+    if (fee) billing.unshift(`S ${fee==='待计价' ? 'pending' : fee}`);
   }
-  if (cards.length && route?.sessionId===process.argv[2]) {
-    const tail=await footerAccounts(cards).catch(()=>null);
-    if (tail) billing.push(tail);
-  }
-  console.log(JSON.stringify({sessionId:route?.sessionId,billing,complete:billing.length>0}));
+  const tail=await tailRead;
+  if (tail) billing.push(tail.replace(/^Active (\d+) · All (\d+)$/, '$1/$2'));
+  console.log(JSON.stringify({sessionId:route?.sessionId ?? process.argv[2],billing,complete:billing.length>0}));
 } else {
   const account = quotaSelection(cards ?? [], route?.provider, route?.account).current;
   const billing = feeRows(route?.bill, account, route?.keyCard);

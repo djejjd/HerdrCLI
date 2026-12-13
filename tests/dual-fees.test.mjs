@@ -74,13 +74,13 @@ echo '${id},200,4,1970-01-01T00:00:10Z,a,m,demo,user'`,{mode:0o700});
   const read=session=>JSON.parse(execFileSync(process.execPath,['mods/pane-grid/read.mjs',session,'codex','native','m'],{env})).billing;
   const account=()=>JSON.parse(execFileSync(process.execPath,['mods/session-footer/read.mjs',id,'active-account','native','codex'],{env})).route.usage;
   assert.equal(account().provider,'demo');
-  assert.deepEqual(read(id).slice(0,3),['Session $4.00','demo','5h 24%']);
+  assert.deepEqual(read(id).slice(0,3),['S $4.00','demo','5h 24%']);
   execFileSync('sqlite3',[db,`UPDATE proxy_request_logs SET session_id='${id}' WHERE session_id='root';`]);
   copyFileSync(db,join(home,'.cc-switch','cc-switch.db'));
   assert.equal(account(),null);
-  assert.equal(read(id)[0],'Session $1.24');
+  assert.equal(read(id)[0],'S $1.24');
   assert.ok(!read(id).includes('demo'));
-  assert.ok(!read(id.replace(/^1/,'2')).some(row=>row.startsWith('Session ')));
+  assert.ok(!read(id.replace(/^1/,'2')).some(row=>row.startsWith('S ')));
 });
 
 // 两个独立读取进程共享一次查询。模拟切换、失配、失败和过期刷新。
@@ -99,6 +99,10 @@ test('Key 金额按当前配置隔离，跨进程共享 60 秒，失败保留 Se
     INSERT INTO proxy_request_logs VALUES ('${id}','codex',200,'1.25',100);`);
   execFileSync('sqlite3',[join(home,'.codex','state_5.sqlite'),
     'CREATE TABLE thread_spawn_edges(parent_thread_id,child_thread_id); CREATE TABLE threads(id,agent_path);']);
+  // 子任务有独立账单，不能计入原生栏的当前会话。
+  sql(`INSERT INTO proxy_request_logs VALUES ('child','codex',200,'0.74',100);`);
+  execFileSync('sqlite3',[join(home,'.codex','state_5.sqlite'),
+    `INSERT INTO thread_spawn_edges VALUES ('${id}','child');`]);
   const config='model_provider = "demo"\n[model_providers.demo]\nbase_url = "https://example.invalid/v1"\n';
   function select(key,active=key){
     const settings=JSON.stringify({config,auth:{OPENAI_API_KEY:key}});
@@ -116,7 +120,7 @@ test('Key 金额按当前配置隔离，跨进程共享 60 秒，失败保留 Se
       await new Promise(resolve=>setTimeout(resolve,100));
       const key=new Headers(opt.headers).get('authorization');
       if(key==='Bearer failed') throw Error();
-      return {ok:true,json:async()=>({unit:'USD',usage:{total:{cost:90,actual_cost:key==='Bearer first'?4.567:0}}})};
+      return {ok:true,json:async()=>({unit:'USD',remaining:99.99,usage:{total:{cost:90,actual_cost:key==='Bearer first'?4.567:0}}})};
     };`);
   const read=async(offset=0)=>{
     const env={HOME:home,TMPDIR:home,PATH:`${home}:/usr/bin:/bin`,NODE_OPTIONS:`--import=${mock}`,OFFSET:String(offset)};
@@ -125,19 +129,46 @@ test('Key 金额按当前配置隔离，跨进程共享 60 秒，失败保留 Se
   };
   const calls=()=>readFileSync(join(home,'calls'),'utf8').length;
   select('first');
-  const expected=['Session $1.25','Current Key $4.57'];
+  const expected=['S $1.25','Key $4.57','0/0'];
   assert.deepEqual(await Promise.all([read(),read()]),[expected,expected]);
   assert.deepEqual(await read(),expected);
   assert.equal(calls(),1);
   assert.deepEqual(await read(61000),expected);
   assert.equal(calls(),2);
   select('second','first');
-  assert.deepEqual(await read(),['Session $1.25']);
+  assert.deepEqual(await read(),['S $1.25','0/0']);
   assert.equal(calls(),2);
   select('second');
-  assert.deepEqual(await read(),['Session $1.25','Current Key $0.00']);
+  assert.deepEqual(await read(),['S $1.25','Key $0.00','0/0']);
   select('failed');
-  assert.deepEqual(await read(),['Session $1.25']);
-  assert.deepEqual(await read(),['Session $1.25']);
+  assert.deepEqual(await read(),['S $1.25','0/0']);
+  assert.deepEqual(await read(),['S $1.25','0/0']);
   assert.equal(calls(),4);
+  assert.deepEqual(await read(11000),['S $1.25','0/0']);
+  assert.equal(calls(),5);
+});
+
+test('CC Switch 查询只提取美元余额和真实窗口，供应商分组不暴露标识',async t=>{
+  const {ccCards,ccReadings}=await import('../mods/session-footer/cc-switch.mjs');
+  const db=fixture(t);
+  execFileSync('sqlite3',[db,`CREATE TABLE providers(id,app_type,is_current);
+    INSERT INTO providers VALUES ('private','codex',1),('other','codex',0);`]);
+  const cards=await ccCards(db);
+  assert.equal(cards.length,2);
+  assert.equal(cards.filter(c=>c.current).length,1);
+  assert.ok(!JSON.stringify(cards).includes('private'));
+  const data={unit:'USD',remaining:0,usage:{total:{actual_cost:4.5}},subscription:{daily_limit:10}};
+  assert.deepEqual(ccReadings(data),{amount:4.5,balance:0,windows:[]});
+  assert.equal(ccReadings({...data,unit:'CNY'}).balance,null);
+});
+
+test('CC 代理精确绑定，导入账单不能推断历史供应商',async t=>{
+  const {ccAccount,ccCards}=await import('../mods/session-footer/cc-switch.mjs');
+  const db=fixture(t);
+  execFileSync('sqlite3',[db,`CREATE TABLE providers(id,app_type,is_current);
+    INSERT INTO providers VALUES ('private','codex',1);
+    ALTER TABLE proxy_request_logs ADD COLUMN provider_id TEXT DEFAULT 'private';`]);
+  const [card]=await ccCards(db);
+  assert.equal(await ccAccount({sessionId:'root',program:'codex'},db),null);
+  assert.deepEqual(await ccAccount({sessionId:'child',program:'codex'},db),{source:'cc-switch',provider:card.provider});
 });

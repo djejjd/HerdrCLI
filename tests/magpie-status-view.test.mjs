@@ -26,7 +26,7 @@ const ui = `
   export const props = () => ({}), checking = () => true, window = () => null, appHome = () => '/fixture';
   export const focused = () => ({terminal:state.address});
   export const terminals = () => [{address:'t1',foreground:{pid:1}}, {address:'t2',foreground:{pid:2}}];
-  export const exec = async () => state.next;
+  export const exec = async (_,args) => state.byMode?.[args[2]] ?? state.next;
   export const openOverlay = overlay => { state.overlay = overlay; };
 `;
 const uiUrl = 'data:text/javascript,' + encodeURIComponent(ui);
@@ -93,4 +93,31 @@ test('Usage 总览读取失败可见，切换 All 展示未使用账号',async()
   assert.doesNotMatch(shownText(active).join(' '),/two/);
   active.children[0].children[1].click({},cx);
   assert.match(shownText(widget.accountPanel({})).join(' '),/two/);
+});
+
+test('Usage 来源分开显示，未关联的配置不会伪装成活跃账户',()=>{
+  const widget=new WorkspaceStatus();
+  widget.filter='All';
+  widget.groups=[{card:{source:'cc-switch',provider:'hidden',alias:'codex #1',keyTotal:10},count:0},
+    {card:{source:'magpie',provider:'demo'},count:1}];
+  const text=shownText(widget.accountPanel({})).join(' ');
+  assert.match(text,/Active 1 All 2/);
+  assert.match(text,/CC Switch.*codex #1.*\$10.00/);
+  assert.match(text,/Magpie.*demo/);
+  assert.doesNotMatch(text,/hidden/);
+});
+
+test('Magpie 离线时 Usage 仍能独立读取 CC Switch',async t=>{
+  const widget=new WorkspaceStatus();
+  widget.filter='All';
+  let pending;
+  const cx={spawn:fn=>{pending=fn(cx);},notify(){}};
+  state.byMode={quota:{code:1},'cc-accounts':{code:0,stdout:JSON.stringify({cards:[{
+    source:'cc-switch',provider:'hidden',alias:'codex #1',kind:'balance',balance:'$0.00'}]})}};
+  t.after(()=>{delete state.byMode;});
+  widget.loadAccounts(cx);
+  await pending;
+  const text=shownText(widget.accountPanel({})).join(' ');
+  assert.match(text,/CC Switch.*codex #1.*\$0.00/);
+  assert.match(text,/Magpie 暂不可用/);
 });

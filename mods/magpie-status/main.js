@@ -91,8 +91,11 @@ export default class WorkspaceStatus extends View {
         return JSON.parse(result.stdout);
       };
       try {
-        const {cards}=await read('quota','quota');
-        if (!Array.isArray(cards)) throw new Error('quota');
+        const [cc,mp]=await Promise.all(['cc-accounts','quota'].map(mode=>
+          read('quota',mode).then(result=>result.cards).catch(()=>null)));
+        if (!Array.isArray(cc) && !Array.isArray(mp)) throw new Error('quota');
+        this.offline=!cc?'CC Switch':!mp?'Magpie':null;
+        const cards=[...(cc??[]),...(mp??[]).map(card=>({...card,source:'magpie'}))];
         const queue=live().filter(term=>term.foreground?.pid);
         const routes=[];
         const worker=async()=>{
@@ -100,13 +103,15 @@ export default class WorkspaceStatus extends View {
             const term=queue.shift();
             try {
               const {route}=await read(term.address,'active-account');
-              if (route?.usage) routes.push({key:identity(term),route});
+              if (route?.usage || route?.source==='cc-switch') routes.push({key:identity(term),route});
             } catch { this.partial=true; }
           }
         };
         await Promise.all([worker(),worker()]);
         const current=new Set(live().map(identity));
-        this.groups=accountGroups(cards,routes.filter(item=>current.has(item.key)).map(item=>item.route));
+        const verified=routes.filter(item=>current.has(item.key)).map(item=>item.route);
+        this.groups=accountGroups(cards,verified);
+        this.unbound=new Set(verified.filter(r=>r.source==='cc-switch' && !r.usage).map(r=>r.sessionId)).size;
       } catch { this.accountError=true; }
       if (!this.closed) ctx.notify();
     });
@@ -123,12 +128,20 @@ export default class WorkspaceStatus extends View {
         .on_click((_event,cx)=>{this.filter=label;cx.notify();}).child(label+' '+count));
     }
     panel.child(tabs);
+    let source;
     for (const {card,count} of this.filter==='Active'?active:this.groups) {
+      if (card.source && source!==card.source) {
+        source=card.source;
+        panel.child(div().font_semibold().child(source==='cc-switch'?'CC Switch':'Magpie'));
+      }
       panel.child(h_flex().gap(8).items_center()
         .child(div().flex_1().truncate().child(card.alias || card.user || card.name || card.provider))
+        .when(Number.isFinite(card.keyTotal),el=>el.child(div().child(`Key $${card.keyTotal?.toFixed(2)}`)))
         .child(this.readingsView(t,quotaReadings(card)))
         .when(count>0,el=>el.child(div().text_color(t.muted).child('×'+count))));
     }
+    if (this.unbound) panel.child(div().text_color(t.dim).child(`CC Switch · ${this.unbound} 个会话未绑定账户`));
+    if (this.offline) panel.child(div().text_color(t.dim).child(this.offline+' 暂不可用'));
     if (this.partial) panel.child(div().text_color(t.dim).child('部分会话读取失败'));
     return panel;
   }

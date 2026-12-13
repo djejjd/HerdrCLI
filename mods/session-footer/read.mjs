@@ -9,8 +9,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { boundSession, codexSessionQuery, modelRoute } from './model.js';
 
 import { footerThreadName } from './client-thread.js';
-import {ccFees,ccKeyTotal} from './cc-switch.mjs';
-import { familyCost, latestBillingKey, latestBillingUsage } from './fee.js';
+import {ccFees,ccUsage,ccAccount,ccCards} from './cc-switch.mjs';
+import { magpieTotal, familyCost, latestBillingKey, latestBillingUsage } from './fee.js';
 
 async function matchesKey(usage) {
   if (!usage?.id) return false;
@@ -157,7 +157,7 @@ async function readRoute() {
   try {
     const identity = direct ? {sessionId:address,program:process.argv[5]} : await verifiedIdentity();
     if (!identity?.sessionId) return null;
-    const resultRoute = await get('route?' + new URLSearchParams({session:identity.sessionId})).catch(() => null);
+    const resultRoute = direct || process.argv[3]==='active-account' ? null : await get('route?' + new URLSearchParams({session:identity.sessionId})).catch(() => null);
     const model = identity.program === 'omp' ? await ompModel(identity.sessionId).catch(() => null) : identity.model;
     const route = modelRoute(model, resultRoute?.route) ?? {};
     try {
@@ -167,15 +167,18 @@ async function readRoute() {
       let usage;
       if (process.argv[3]==='active-account' || native) {
         usage=latestBillingUsage(stdout,identity.sessionId,responseIds,identity.program);
-        if (!native && usage) {
-          const local = await ccFees(identity,[]);
-          if (local.get(identity.sessionId)?.time > usage.time) usage = null;
+        if (!native) {
+          const local=(await ccFees(identity,[])).get(identity.sessionId);
+          if (local && (!usage || local.time>usage.time)) {
+            return {sessionId:identity.sessionId,source:'cc-switch',usage:await ccAccount(identity).catch(()=>null)};
+          }
+          if (usage) usage.verifiedKey=await matchesKey({id:usage.keyId,provider:usage.provider});
+          return {sessionId:identity.sessionId,source:usage?'magpie':null,usage};
         }
-        if (usage) usage.verifiedKey=await matchesKey({id:usage.keyId,provider:usage.provider});
-        if (!native) return {sessionId:identity.sessionId,usage};
       }
       let children = [], partial = false;
-      try {
+      // 原生栏只统计当前会话，跳过两种子任务查询。
+      if (!native) try {
         const listing = await execute('hc',['ls','--all','--json','--label','workbench.child.owner='+identity.sessionId],{timeout:1800});
         const managed = JSON.parse(listing.stdout).terminals;
         const results = await Promise.allSettled(managed.slice(0,32).map(async item => {
@@ -194,7 +197,7 @@ async function readRoute() {
         children = results.flatMap(result => result.value ? [result.value] : []);
         partial = children.length !== managed.length;
       } catch { partial = true; }
-      if (identity.program === 'codex' && /^[a-f0-9-]{36}$/i.test(identity.sessionId)) {
+      if (!native && identity.program === 'codex' && /^[a-f0-9-]{36}$/i.test(identity.sessionId)) {
         const query = `WITH RECURSIVE family(id) AS (SELECT '${identity.sessionId}' UNION SELECT child_thread_id FROM thread_spawn_edges JOIN family ON parent_thread_id=family.id) SELECT family.id,coalesce(agent_path,'子 Agent') AS name FROM family LEFT JOIN threads ON threads.id=family.id WHERE family.id<>'${identity.sessionId}'`;
         try {
           const result = await execute('sqlite3',['-readonly','-json',join(homedir(),'.codex','state_5.sqlite'),query],{timeout:1500});
@@ -206,12 +209,16 @@ async function readRoute() {
       // 原生栏只传汇总值，不把子任务名称和标识带到状态栏。
       if (native) {
         if (bill.source !== 'magpie') usage = null;
-        const keyTotal = bill.source==='cc-switch' && identity.program==='codex' ? await ccKeyTotal() : null;
-        return {sessionId:identity.sessionId,usage,keyTotal,bill:{amount:bill.amount,pending:bill.pending,partial}};
+        if (usage?.keyId) usage.verifiedKey=await matchesKey({id:usage.keyId,provider:usage.provider});
+        const cc = bill.source==='cc-switch' && identity.program==='codex' ? await ccUsage() : null;
+        const keyTotal = cc?.amount ?? magpieTotal(stdout,usage);
+        return {sessionId:identity.sessionId,source:bill.source,usage,keyTotal,cc,bill:{amount:bill.amount,pending:bill.pending,partial}};
       }
       if (!stdout && !local.size) return {...route,sessionId:identity.sessionId,bill:null};
       if (bill.source === 'cc-switch') {
-        return {model:modelRoute(model)?.model,sessionId:identity.sessionId,keyCard:null,bill:{...bill,partial}};
+        const cc=identity.program==='codex' ? await ccUsage() : null;
+        const keyCard=Number.isFinite(cc?.balance) ? {kind:'balance',balance:'$'+cc.balance.toFixed(2)} : null;
+        return {model:modelRoute(model)?.model,sessionId:identity.sessionId,keyCard,cc,bill:{...bill,partial}};
       }
       const keyCard = await keyBalance(stdout,identity.sessionId,responseIds,identity.program);
       return {...route,sessionId:identity.sessionId,keyCard,bill:{...bill,partial}};
@@ -219,5 +226,20 @@ async function readRoute() {
   } catch { return null; }
 }
 
-const [quota, route] = await Promise.all([['fee','native-quota','active-account'].includes(process.argv[3]) ? null : get('quotas?kept=1').catch(() => null), address==='quota' ? null : readRoute()]);
-console.log(JSON.stringify({cards:Array.isArray(quota?.data) ? quota.data : null, route,reason:route ? (route.bill ? null : '账单暂不可用') : '无法核实当前会话'}));
+if (address==='quota' && process.argv[3]==='cc-accounts') {
+  const cards=await ccCards().catch(()=>null);
+  const current=cards?.find(card=>card.app==='codex' && card.current);
+  const data=current && await ccUsage();
+  if (data) {
+    if (Number.isFinite(data.balance)) current.balance='$'+data.balance.toFixed(2);
+    current.windows=data.windows;
+    current.keyTotal=data.amount;
+  }
+  console.log(JSON.stringify({cards}));
+} else {
+  const route=address==='quota' ? null : await readRoute();
+  const skip=['fee','native-quota','active-account'].includes(process.argv[3]) || route?.bill?.source==='cc-switch';
+  const quota=skip ? null : await get('quotas?kept=1').catch(()=>null);
+  const reason=route ? (route.bill ? null : '账单暂不可用') : '无法核实当前会话';
+  console.log(JSON.stringify({cards:Array.isArray(quota?.data) ? quota.data : null,route,reason}));
+}

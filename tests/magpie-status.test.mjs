@@ -183,3 +183,9 @@ test('全部读取得到有效结果时返回正常读数及空摘要', async t 
     failures:[],
   });
 });
+
+test('旧额度入口识别 CC 账单时不回填旧 Magpie 卡片',async t=>{
+  const data=await runReader(t,{commands:{sqlite3:JSON.stringify([{sessionId:'fixture-session',model:'demo',session_id:'fixture-session',total_cost_usd:'2',created_at:100}])}});
+  assert.equal(data.route.source,'cc-switch');
+  assert.deepEqual(data.cards,[]);
+});

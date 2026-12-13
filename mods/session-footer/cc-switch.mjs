@@ -76,12 +76,11 @@ async function currentKey() {
 async function requestTotal({origin,key}) {
   try {
     const response = await fetch(origin+'/v1/usage',{
-      headers:{Authorization:`Bearer ${key}`},redirect:'error',signal:AbortSignal.timeout(2200)
+      headers:{Authorization:`Bearer ${key}`},redirect:'error',signal:AbortSignal.timeout(4000)
     });
     if (!response.ok) return null;
     const data = await response.json();
-    const value = data.usage?.total?.actual_cost;
-    return data.unit==='USD' && Number.isFinite(value) && value>=0 ? value : null;
+    return ccReadings(data);
   } catch { return null; }
 }
 
@@ -89,7 +88,7 @@ async function cachedAmount(file) {
   try {
     const {time,amount} = JSON.parse(await readFile(file,'utf8'));
     const age = Date.now()-time;
-    if (age>=0 && age<60000 && (amount===null || (Number.isFinite(amount) && amount>=0))) return amount;
+    if (age>=0 && age<(amount===null?10000:60000) && (amount===null || Array.isArray(amount?.windows))) return amount;
   } catch { /* 首次读取或缓存不完整。 */ }
   return undefined;
 }
@@ -100,7 +99,7 @@ async function sharedTotal(target) {
   await mkdir(dir,{recursive:true,mode:0o700});
   const info = await lstat(dir);
   if (!info.isDirectory() || info.uid!==process.getuid() || (info.mode & 0o077)) return null;
-  const file = join(dir,target.id), lock = file+'.lock';
+  const file = join(dir,'v2-'+target.id), lock = file+'.lock';
   const cached = await cachedAmount(file);
   if (cached!==undefined) return cached;
   let handle;
@@ -108,7 +107,7 @@ async function sharedTotal(target) {
   catch (error) {
     if (error.code!=='EEXIST') return null;
     if (Date.now()-(await stat(lock)).mtimeMs>15000) await unlink(lock).catch(()=>{});
-    for (let i=0;i<24;i++) {
+    for (let i=0;i<42;i++) {
       await delay(100);
       const value = await cachedAmount(file);
       if (value!==undefined) return value;
@@ -128,11 +127,46 @@ async function sharedTotal(target) {
 }
 
 // 请求期间发生切换时丢弃旧结果。读取失败只隐藏 Key。
-export async function ccKeyTotal() {
+export async function ccUsage() {
   try {
     const target = await currentKey();
     if (!target) return null;
     const amount = await sharedTotal(target);
     return (await currentKey())?.id===target.id ? amount : null;
   } catch { return null; }
+}
+
+// 仅显示接口明确提供的币种、余额与窗口，不把日限额换算成 5h。
+export function ccReadings(data){
+  const usd=data?.unit==='USD';
+  const amount=data?.usage?.total?.actual_cost;
+  const windows=(Array.isArray(data?.windows)?data.windows:[]).flatMap(({name,remaining,resetsAt})=>
+    ['5 hours','7 days'].includes(name) && Number.isFinite(remaining) && remaining>=0 && remaining<=100
+      ? [{name,remaining,resetsAt:Number.isFinite(Date.parse(resetsAt))?resetsAt:null}] : []);
+  return {amount:usd && Number.isFinite(amount) && amount>=0 ? amount:null,
+    balance:usd && Number.isFinite(data.remaining) && data.remaining>=0 ? data.remaining:null,windows};
+}
+
+// 只返回匿名分组标识和应用名。配置选中不等于某个历史会话确实使用过它。
+const groupId=(app,id)=>createHash('sha256').update(`${app}\0${id}`).digest('hex').slice(0,24);
+export async function ccCards(db=database){
+  const rows=JSON.parse(await query(db,`SELECT id,app_type,is_current FROM providers
+    WHERE app_type IN ('codex','claude','dsh','kimi','omp','pi','opencode') ORDER BY app_type,id;`) || '[]');
+  const counts=new Map();
+  return rows.map(({id,app_type:app,is_current})=>{
+    const n=(counts.get(app)??0)+1;
+    counts.set(app,n);
+    return {source:'cc-switch',provider:groupId(app,id),kind:'balance',app,current:!!is_current,
+      alias:`${app} #${n}${is_current?' · Current':''}`};
+  });
+}
+
+// 代理记录可以精确关联；导入的会话日志只证明计费来源。
+export async function ccAccount(identity,db=database){
+  const app=identity.program==='dsh-tui'?'dsh':identity.program;
+  if (!valid(app) || !valid(identity.sessionId)) return null;
+  const sql=`SELECT provider_id,data_source FROM proxy_request_logs WHERE app_type='${app}'
+    AND session_id='${identity.sessionId}' AND status_code BETWEEN 200 AND 299 ORDER BY created_at DESC,rowid DESC LIMIT 1;`;
+  const [row]=JSON.parse(await query(db,sql) || '[]');
+  return row?.data_source==='proxy' && row.provider_id ? {source:'cc-switch',provider:groupId(app,row.provider_id)} : null;
 }

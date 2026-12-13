@@ -5,6 +5,8 @@ import { readdir, open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {ccFees,ccUsage} from '../session-footer/cc-switch.mjs';
+import {latestBillingUsage} from '../session-footer/fee.js';
 import { codexSessionQuery, modelRoute } from './model.js';
 
 const execute = promisify(execFile);
@@ -141,6 +143,15 @@ async function readRoute(failures) {
     failures.push(...identityFailures);
     return null;
   }
+  const local=(await ccFees(identity,[])).get(identity.sessionId);
+  if (local) {
+    const result=await execute('magpie',['usage','--csv','all'],{timeout:3500,maxBuffer:16*1024*1024}).catch(()=>null);
+    const usage=latestBillingUsage(result?.stdout??'',identity.sessionId);
+    if (!usage || local.time>usage.time) {
+      return {source:'cc-switch',model:identity.model || 'CC Switch',provider:'cc-switch',account:null,
+        readings:identity.program==='codex' ? await ccUsage() : null};
+    }
+  }
   const route = await attempt(failures, 'route', () => recentRoute(identity.sessionId));
   const model = identity.program === 'omp'
     ? await attempt(failures, 'omp-model', () => ompModel(identity.sessionId)) : identity.model;
@@ -149,8 +160,12 @@ async function readRoute(failures) {
 
 const quotaFailures = [];
 const routeFailures = [];
-const [cards, route] = await Promise.all([
-  attempt(quotaFailures, 'quota', readQuotas),
-  readRoute(routeFailures),
-]);
+const route=await readRoute(routeFailures);
+let cards;
+if (route?.source==='cc-switch') {
+  const data=route.readings;
+  delete route.readings;
+  cards=data ? [{provider:'cc-switch',name:'CC Switch',windows:data.windows,
+    balance:Number.isFinite(data.balance)?'$'+data.balance.toFixed(2):null}] : [];
+} else cards=await attempt(quotaFailures,'quota',readQuotas);
 console.log(JSON.stringify({cards, route, failures:[...quotaFailures, ...routeFailures]}));

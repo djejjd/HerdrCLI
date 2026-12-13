@@ -100,3 +100,18 @@ export function latestBillingKey(text,session,responseIds,program) {
   const usage=latestBillingUsage(text,session,responseIds,program);
   return /^[a-f0-9]{10}$/i.test(usage?.keyId ?? '') ? {provider:usage.provider,id:usage.keyId} : null;
 }
+
+// 只合计同一已核实 Key 的成功记录。缺少金额时不声称有完整累计。
+export function magpieTotal(text,usage){
+  if (!usage?.verifiedKey || !usage.keyId) return null;
+  const records=csvRecords(text);
+  const index=Object.fromEntries((records.next().value??[]).map((field,i)=>[field,i]));
+  const amounts=new Map();
+  for (const row of records) {
+    if (row[index.provider_key_id]!==usage.keyId || !/^2\d\d$/.test(row[index.status])) continue;
+    const raw=row[index.cost_usd]?.trim();
+    if (!raw || !Number.isFinite(Number(raw)) || Number(raw)<0) return null;
+    amounts.set(row[index.request_id] || row[index.response_id] || Symbol(),Number(raw));
+  }
+  return amounts.size ? [...amounts.values()].reduce((sum,value)=>sum+value,0) : null;
+}
