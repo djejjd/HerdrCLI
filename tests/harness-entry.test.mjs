@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {copyFileSync,mkdtempSync,mkdirSync,symlinkSync,writeFileSync} from 'node:fs';
+import {readFileSync,copyFileSync,mkdtempSync,mkdirSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 
@@ -40,4 +40,25 @@ test('安装不完整时拒绝旧 Python 入口，不影响正常 Codex 使用',
   assert.match(result.stderr,/停止派工/);
   assert.doesNotMatch(result.stdout,/server.py/);
   assert.match(result.stdout,/herdr_agents.command=.*false.*herdr_agents.enabled=false.*resume demo/);
+});
+
+test('安装和重装保留模板，主管只预授权派工、对话、裁决，可关闭',()=>{
+  const root=mkdtempSync(join(tmpdir(),'herdr install-'));
+  const home=join(root,'config'),templates=join(home,'herdr-core/templates');
+  mkdirSync(templates,{recursive:true});
+  const template=join(templates,'codex.md');
+  writeFileSync(template,`---\ncommand: /bin/echo -c 'other=true'\n---\n保留\n`);
+  const env={...process.env,HOME:root,XDG_CONFIG_HOME:home,HC_TERMINAL_ID:'t1'};
+  const entry=join(home,'herdr-app/mods/native-status/bin/codex');
+  for(const mode of [true,true,false]){
+    const install=spawnSync('python3',['scripts/dev/install-herdr-agents.py',...(mode?['--supervisor-first']:[])],{env,encoding:'utf8'});
+    assert.equal(install.status,0,install.stderr);
+    const result=spawnSync(entry,['resume','demo'],{env,encoding:'utf8'});
+    assert.equal(result.status,0);
+    assert.equal(result.stdout.includes('--supervisor-first'),mode);
+    assert.equal(result.stdout.match(/herdr_agents.command=/g)?.length,1);
+    assert.match(result.stdout,/other=true.*server.mjs.*resume demo/);
+    assert.deepEqual(Array.from(result.stdout.matchAll(/tools\.(\w+)\.approval_mode="approve"/g),m=>m[1]),mode?['dispatch','message','decide']:[]);
+    assert.equal(readFileSync(template,'utf8').endsWith('保留\n'),true);
+  }
 });

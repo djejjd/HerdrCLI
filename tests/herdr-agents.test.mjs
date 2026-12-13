@@ -128,7 +128,7 @@ test('双向对话保留已验收轮次，拒绝子方中断、错挂和离线�
 
 import {launchArgs} from '../mods/herdr-agents/core.mjs';
 test('子会话固定父终端、独立交互进程和同一任务库',()=>{
-  const argv=launchArgs('t1',contract,'1234','/tmp/test store',contract.cwd);
+  const argv=launchArgs('t1',contract,'1234','/tmp/test store',{cwd:contract.cwd});
   assert.equal(argv[argv.indexOf('--parent')+1],'t1');
   assert.ok(argv.includes('--no-daemon'));
   assert.ok(!argv.includes('exec'));
@@ -152,4 +152,39 @@ test('派工只认调用者本人，拒绝代理父地址，状态按真实直�
   assert.equal((await tasks.call('t46','status',{id:'probe'})).directChild,true);
   host.observe=async()=>{throw Error('unknown')};
   assert.equal((await tasks.call('t46','status',{id:'probe'})).directChild,false);
+});
+
+test('验收后仍把权限先报主管，去重并在解除或退出后清理',async()=>{
+  const {tasks,host}=fixture(),notices=[];
+  await tasks.call('t1','dispatch',contract);
+  await tasks.call('t2','report',{id:'probe',round:1,kind:'review',summary:'ok',evidence:'fixture',ruling:'无',next:'无'});
+  await tasks.call('t1','decide',{id:'probe',round:1,decision:'accept',text:'通过'});
+  host.send=async(address,text)=>notices.push({address,text});
+  const status=()=>tasks.call('t1','status',{id:'probe'});
+  await tasks.attention('t1','t2','permission');
+  await tasks.attention('t1','t2','permission');
+  assert.equal(notices.length,1);
+  assert.equal(notices[0].address,'t1');
+  assert.match(notices[0].text,/不得代批/);
+  assert.equal((await status()).attentionNotification,'submitted');
+  host.send=async()=>{throw Error('offline')};
+  await tasks.attention('t1','t2',null);
+  await tasks.attention('t1','t2','permission');
+  assert.equal((await status()).attentionNotification,'unconfirmed');
+  for(const [child,kind] of attentionChanges({terminals:[{address:'t2',state:'finished'}]})){
+    await tasks.attention('t1',child,kind);
+  }
+  assert.equal((await status()).attention,null);
+  assert.equal((await status()).state,'accepted');
+  assert.match(tasks.instructions('t2'),/先向主管/);
+});
+
+test('只有显式启用时才为子方的对话与交件预授权',()=>{
+  const options={cwd:contract.cwd,supervisorFirst:true};
+  const argv=launchArgs('t1',contract,'1234','/tmp/test',options);
+  assert.deepEqual(argv.filter(v=>typeof v==='string'&&v.includes('approval_mode=')),[
+    'mcp_servers.herdr_agents.tools.message.approval_mode="approve"',
+    'mcp_servers.herdr_agents.tools.report.approval_mode="approve"']);
+  assert.equal(argv[argv.indexOf('--cwd')+1],contract.cwd);
+  assert.ok(!launchArgs('t1',contract,'1234','/tmp/test',{cwd:contract.cwd}).some(v=>String(v).includes('approval_mode=')));
 });

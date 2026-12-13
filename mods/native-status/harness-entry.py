@@ -13,19 +13,21 @@ def configure_agents(command, search):
     server = Path(__file__).resolve().parents[1] / 'herdr-agents' / 'server.mjs'
     node = shutil.which('node', path=search)
     key = 'mcp_servers.herdr_agents.'
-    if not server.is_file():
-        # 独立安装的模板可能指向带版本号的正式服务。
-        for arg in command:
-            if not arg.startswith(key + 'args='):
-                continue
-            try:
-                argv = json.loads(arg.split('=', 1)[1])
-            except ValueError:
-                continue
-            if isinstance(argv, list) and argv and isinstance(argv[0], str):
-                candidate = Path(argv[0])
-                if candidate.is_absolute() and candidate.name == 'server.mjs' and candidate.is_file():
-                    server = candidate
+    flags = []
+    for arg in command:
+        if not arg.startswith(key + 'args='):
+            continue
+        try:
+            argv = json.loads(arg.split('=', 1)[1])
+        except ValueError:
+            continue
+        if not isinstance(argv, list) or not argv or not isinstance(argv[0], str):
+            continue
+        candidate = Path(argv[0])
+        if candidate.is_absolute() and candidate.name == 'server.mjs' and candidate.is_file():
+            server = candidate
+            if '--supervisor-first' in argv:
+                flags = ['--supervisor-first']
     # 仅替换入口负责的三项，保留授权和其他模板选项。
     prefixes = tuple(key + field + '=' for field in ('command', 'args', 'env_vars'))
     merged = []
@@ -39,7 +41,7 @@ def configure_agents(command, search):
         index += 1
     if node and server.is_file():
         command = merged + ['-c', key + 'command=' + json.dumps(node),
-                            '-c', key + 'args=' + json.dumps([str(server), '--root', os.getcwd()]),
+                            '-c', key + 'args=' + json.dumps([str(server), '--root', os.getcwd(), *flags]),
                             '-c', key + 'env_vars=["HC_TERMINAL_ID"]']
     else:
         command = merged + ['-c', key + 'command="/usr/bin/false"', '-c', key + 'enabled=false']

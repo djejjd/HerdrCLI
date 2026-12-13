@@ -149,7 +149,7 @@ export function createTasks(db,host) {
   }
   // 同一等待段只推送一次。通知失败时保留事件，由父端游标补收。
   async function attention(parent,child,kind){
-    const task=db.prepare("SELECT * FROM tasks WHERE parent=? AND child=? AND state!='accepted'").get(parent,child);
+    const task=db.prepare("SELECT * FROM tasks WHERE parent=? AND child=?").get(parent,child);
     if(!task || ![null,'permission','attention'].includes(kind)) return;
     const notify=atomic(()=>{
       const prev=db.prepare('SELECT kind FROM attention WHERE id=?').get(task.id)?.kind??null;
@@ -161,7 +161,7 @@ export function createTasks(db,host) {
     if(!notify) return;
     let result='submitted';
     try{
-      await host.send(parent,'优先处理：'+task.id+'（'+child+'）'+(kind==='permission'?'正在等待权限确认。':'正在等待回应，请核实是否为权限申请。')+' 请核对当前请求与已有授权，若需用户裁决请及时通报。');
+      await host.send(parent,'优先处理：'+task.id+'（'+child+'）'+(kind==='permission'?'正在等待权限确认。':'正在等待回应，请核实是否为权限申请。')+' 主管先核实当前状态和授权，优先在范围内调整方案。不得代批，确需用户确认时说明操作和影响。');
     }catch{result='unconfirmed'}
     db.prepare('UPDATE attention SET notified=? WHERE id=? AND kind IS NOT NULL').run(result,task.id);
   }
@@ -173,7 +173,7 @@ export function createTasks(db,host) {
   // 初始化即告知可用操作，未绑定身份时禁止另起代理主管。
   function instructions(actor){
     const role=!/^t[a-z0-9]+$/.test(actor)?'missing-terminal：缺少 HC_TERMINAL_ID，停止派工并报告，请从 Herdr 的 Codex 入口启动。':
-      db.prepare('SELECT 1 FROM tasks WHERE child=?').get(actor)?'你是子 Agent，先用 status 核对任务和轮次，不再派工。':'你是主 Agent，用户授权派工时优先使用 herdr_agents.dispatch。';
+      db.prepare('SELECT 1 FROM tasks WHERE child=?').get(actor)?'你是子 Agent，先用 status 核对任务和轮次，不再派工。遇到权限或范围问题先向主管说明操作、原因与影响，优先用 message，确实阻塞再 report blocked。':'你是主 Agent，用户授权派工时优先使用 herdr_agents.dispatch。先核实子方请求与现有授权，能在范围内解决的直接处理。不得代批，新增权限或产品决策才升级给用户。';
     return [role,/^t[a-z0-9]+$/.test(actor)?`当前终端 ${actor}。主管只能从当前会话直接 dispatch，禁止另开主管、手动指定父地址或用 attach 标签代替直属子节点。`:null,'禁止用 codex exec、实验版 server.py、临时收件进程或伪造终端身份替代派工。工具不可用时报告缺失项。',
       ...definitions.map(tool=>tool.name+'：'+tool.description),assignment(actor)].filter(Boolean).join('\n');
   }
