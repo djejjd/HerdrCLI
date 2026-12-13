@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-MODS = ("agents-order", "agents-order-chrome", "compact-spaces", "pane-grid",
+MODS = ("agents-order", "agents-order-chrome", "pane-grid",
         "native-status", "session-footer", "magpie-status")
 
 

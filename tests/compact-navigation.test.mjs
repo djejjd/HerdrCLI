@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { partition, taskName, matches } from '../mods/compact-tabs/navigation.js';
-import { spacesHeight } from '../mods/compact-spaces/height.js';
 
 test('十二个标签中保留固定项、当前项、最近项，后台状态不重排', () => {
   const tabs = Array.from({length:12}, (_,i) => ({id:String(i),active:i===9}));
@@ -15,10 +14,6 @@ test('任务名保留且搜索支持工具和终端号', () => {
   assert.equal(taskName('评估界面','Action Required | 评估界面'), '评估界面');
   assert.equal(taskName('', 'Action Required | 修复搜索'), '修复搜索');
   for (const q of ['codex','界面','t3b']) assert.ok(matches(['评估界面','Codex','t3b'], q));
-});
-test('项目少时收紧，项目多时封顶', () => {
-  assert.ok(spacesHeight(3,1) < spacesHeight(6,1));
-  assert.equal(spacesHeight(30,1), spacesHeight(60,1));
 });
 
 test('按每个标题的宽度决定溢出并保留活动标签', async () => {

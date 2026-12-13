@@ -1,8 +1,8 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, openOverlay, closeOverlay, layout } from "herdr";
+import { theme, run, props, window, shared, updates, openOverlay, closeOverlay } from "herdr";
 
-import {find,narrow,toggleSidebar} from './sidebar-toggle.js';
+import {narrow,toggleSidebar} from './sidebar-toggle.js';
 
 export default class WorkspaceChrome extends View {
   button(id, label, action) {
@@ -28,23 +28,16 @@ export default class WorkspaceChrome extends View {
         .on_click(action).child(svg(`mods/agents-order-chrome/${icon}.svg`).size(14))
         .when(!collapsed, el => el.child(label));
       const ready = div().size(6).rounded_full().bg(t.accent);
-      if (find(layout(),'agents')?.content?.props?.tree) {
-        const count = shared('sidebar.attentionCount');
-        const label = Number.isInteger(count) ? String(count) : '—';
-        return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(collapsed ? 0 : 8).pt(4)
-          .when(collapsed,el => el.items_center()).text_size(13)
-          .child(h_flex().h(28).px(collapsed ? 0 : 8).gap(collapsed ? 3 : 9).items_center()
-            .text_color(count > 0 ? t.foreground : t.dim).tooltip('待你处理 ' + label)
-            .child(svg('mods/agents-order-chrome/clock.svg').size(14))
-            .when(!collapsed,el => el.child('待你处理')).child(label))
-          .child(row('settings','settings','设置',false,() => openOverlay({mod:'agents-order-chrome',kind:'popup',width:152,height:98,props:{settingsMenu:true}}))
-            .when(Boolean(updates().app.ready),el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)));
-      }
-      return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
-        .when(collapsed, el => el.px(0).items_center())
-        .child(row("settings", "settings", "Settings", false, () => run("app.settings"))
-          .when(Boolean(updates().app.ready), el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)))
-        .child(row("machine", "plus", "Add machine", true, () => run("mod.open", { name: "machine-add" })));
+      const count = shared('sidebar.attentionCount');
+      const label = Number.isInteger(count) ? String(count) : '—';
+      return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).px(collapsed ? 0 : 8).pt(4)
+        .when(collapsed,el => el.items_center()).text_size(13)
+        .child(h_flex().h(28).px(collapsed ? 0 : 8).gap(collapsed ? 3 : 9).items_center()
+          .text_color(count > 0 ? t.foreground : t.dim).tooltip('待你处理 ' + label)
+          .child(svg('mods/agents-order-chrome/clock.svg').size(14))
+          .when(!collapsed,el => el.child('待你处理')).child(label))
+        .child(row('settings','settings','设置',false,() => openOverlay({mod:'agents-order-chrome',kind:'popup',width:152,height:98,props:{settingsMenu:true}}))
+          .when(Boolean(updates().app.ready),el => el.child(collapsed ? ready.absolute().top(5).right(6) : ready)));
     }
     return h_flex().size_full().bg(t.chrome).pl(collapsed ? 6 : 14).pr(10).gap(4).items_center().text_size(13.5)
       .when(window()?.platform === "macos" && !window()?.fullscreen && !collapsed, el => el.pl(76))

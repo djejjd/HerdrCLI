@@ -131,7 +131,7 @@ test('只有同组让位行使用 80ms 位移动画，松手行立即对齐', ()
       return node;
     };
     runInNewContext(renderer + '\ngroupRows({members})', {
-      drag, landing, members: group, byPriority: false, v_flex, div:v_flex, t:{accent:"accent"}, projectedPositions,
+      drag, landing, members: group, v_flex, div:v_flex, t:{accent:"accent"}, projectedPositions,
       geometry: {stride: 30, childCount: () => 0}, shared: () => motion, withKids: () => [],
     });
     return recorded;

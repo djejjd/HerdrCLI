@@ -51,11 +51,11 @@ export function hintView(t, hint, count, open, compact = false) {
       .child(busy && shared("agents-order.motion") === true ? squareActivity(t) : icon));
 }
 
-export function modeHeader(t, detail, back, right) {
+export function modeHeader(t, back, right) {
   return h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().justify_between()
     .child(div().id("agents-heading").text_size(12).text_color(t.foreground)
-      .when(detail, el => el.cursor_pointer().on_click((_e,cx) => back(cx)))
-      .child(detail ? "‹ Agents" : "Agents"))
+      .cursor_pointer().on_click((_e,cx) => back(cx))
+      .child("‹ Agents"))
     .child(right);
 }
 

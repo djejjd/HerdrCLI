@@ -1,6 +1,6 @@
 状态: active
 创建: 2026-11-19
-最后更新: 2026-12-06
+最后更新: 2026-12-14
 关联: ../../layouts/agents-order.json, ../operations/restore-layout.md
 
 # agents-order 工作区布局
@@ -11,6 +11,6 @@
 | 编辑区 | 显示当前终端，从侧栏选择 Agent 切换。 |
 | 右侧面板 | 默认收起，展开后可查看文件或变更。 |
 
-布局直接使用仓库的 `agents-order`、`agents-order-chrome` 和 Herdr 的 `files`、`changes`。`compact-spaces` 提供工作区管理弹窗。完整区域定义见[布局 JSON](../../layouts/agents-order.json)。
+布局直接使用仓库的 `agents-order`、`agents-order-chrome` 和 Herdr 的 `files`、`changes`。右键点击侧栏中的项目名可打开工作区菜单。完整区域定义见[布局 JSON](../../layouts/agents-order.json)。
 
 [安装与恢复](../operations/restore-layout.md)
