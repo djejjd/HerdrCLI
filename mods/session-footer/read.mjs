@@ -167,6 +167,10 @@ async function readRoute() {
       let usage;
       if (process.argv[3]==='active-account' || native) {
         usage=latestBillingUsage(stdout,identity.sessionId,responseIds,identity.program);
+        if (!native && usage) {
+          const local = await ccFees(identity,[]);
+          if (local.get(identity.sessionId)?.time > usage.time) usage = null;
+        }
         if (usage) usage.verifiedKey=await matchesKey({id:usage.keyId,provider:usage.provider});
         if (!native) return {sessionId:identity.sessionId,usage};
       }
