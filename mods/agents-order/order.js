@@ -5,25 +5,24 @@ export function orderedGroup(list, ranks) {
   return [...list].sort((a, b) => rank(ranks[a.address]) - rank(ranks[b.address]));
 }
 
-// 置顶区保持内置面板的模型顺序；标签只排序同 Space 的普通 Agent。
+// 每个 Space 的置顶和普通行各自读取排序标签。
 export function orderedBySpace(list, spaceIds, ranks, previews = new Map()) {
-  const pinned = list.filter(a => a.pinned);
   const known = new Set(spaceIds);
-  const normal = spaceIds.flatMap(space => {
-    const group = orderedGroup(list.filter(a => !a.pinned && a.space === space), ranks);
+  const section = pinned => spaceIds.flatMap(space => {
+    const group = orderedGroup(list.filter(a => Boolean(a.pinned) === pinned && a.space === space), ranks);
     const preview = previews.get(space);
-    if (preview) {
+    if (preview && Boolean(preview.pinned) === pinned) {
       const positions = new Map(preview.ids.map((id, i) => [id, i]));
       group.sort((a, b) => (positions.get(a.address) ?? Infinity) - (positions.get(b.address) ?? Infinity));
     }
     return group;
   });
-  return [...pinned, ...normal, ...list.filter(a => !a.pinned && !known.has(a.space))];
+  return [...section(true), ...section(false), ...list.filter(a => !known.has(a.space))];
 }
 
 export function reorderGroup(list, address, target) {
   const source = list.find(a => a.address === address);
-  if (!source || source.pinned || list.some(a => a.pinned || a.space !== source.space)) return null;
+  if (!source || list.some(a => Boolean(a.pinned) !== Boolean(source.pinned) || a.space !== source.space)) return null;
   const ids = list.map(a => a.address).filter(id => id !== address);
   ids.splice(Math.max(0, Math.min(target, ids.length)), 0, address);
   return ids;
@@ -40,14 +39,14 @@ export function releaseTime(drag, previous, now) {
   return drag ? now : previous;
 }
 
-// 每个主行 30px；展开的子行各占 26px，拖动命中按真实行心而非固定索引。
-export function rowCenters(origin, originCenter, children, stride = 30) {
+// 拖动命中使用渲染器传入的主行步长和子行高度。
+export function rowCenters(origin, originCenter, children, stride = 30, childHeight = 26) {
   const centers = new Array(children.length);
   centers[origin] = originCenter;
   for (let i = origin + 1; i < centers.length; i++)
-    centers[i] = centers[i - 1] + stride + children[i - 1] * 26;
+    centers[i] = centers[i - 1] + stride + children[i - 1] * childHeight;
   for (let i = origin - 1; i >= 0; i--)
-    centers[i] = centers[i + 1] - stride - children[i] * 26;
+    centers[i] = centers[i + 1] - stride - children[i] * childHeight;
   return centers;
 }
 
@@ -65,9 +64,10 @@ export function dropIndex(y, centers) {
 
 // 预览只计算主行与展开子行的块顶点；不触碰 Space、pane 或 core 顺序。
 export function projectedPositions(members, address, target, heights) {
-  const ordinary = members.filter(a => !a.pinned);
-  const ids = members.filter(a => a.pinned).map(a => a.address)
-    .concat(reorderGroup(ordinary, address, target) ?? ordinary.map(a => a.address));
+  const ids = [true,false].flatMap(pinned => {
+    const rows = members.filter(a => Boolean(a.pinned) === pinned);
+    return reorderGroup(rows,address,target) ?? rows.map(a => a.address);
+  });
   const positions = new Map();
   let top = 0;
   for (const id of ids) {
@@ -98,5 +98,5 @@ export async function persistOrder(ids, previous, label) {
 
 // 手柄占用工具图标的固定位置，避免悬停改变标题可用宽度。
 export function showGrip(agent, memberCount, hoveredHandle) {
-  return !agent.pinned && memberCount > 1 && hoveredHandle === agent.address;
+  return memberCount > 1 && hoveredHandle === agent.address;
 }

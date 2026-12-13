@@ -31,7 +31,7 @@
           "id": "brand",
           "type": "block",
           "size": {
-            "px": 46
+            "px": 42
           },
           "window_drag": true,
           "content": {
@@ -60,19 +60,6 @@
               }
             }
           ]
-        },
-        {
-          "id": "sidebar-footer",
-          "type": "block",
-          "size": {
-            "px": 69
-          },
-          "content": {
-            "mod": "agents-order-chrome",
-            "props": {
-              "footer": true
-            }
-          }
         }
       ]
     },
