@@ -16,6 +16,11 @@ const routeRead = run(process.execPath,[reader,process.argv[2],native?'native-qu
 const [cards,{route,reason}] = await Promise.all([quota,routeRead]);
 if (native) {
   const billing=route?.sessionId===process.argv[2] ? nativeQuota(cards,route.usage,process.argv[5],Number(process.argv[6] || 0)) : [];
+  if (route?.sessionId===process.argv[2] && route.bill) {
+    if (Number.isFinite(route.keyTotal)) billing.unshift(`Key $${route.keyTotal.toFixed(2)}`);
+    const [fee] = feeRows(route.bill);
+    if (fee) billing.unshift(`Session ${fee==='待计价' ? 'pending' : fee}`);
+  }
   if (cards.length && route?.sessionId===process.argv[2]) {
     const tail=await footerAccounts(cards).catch(()=>null);
     if (tail) billing.push(tail);

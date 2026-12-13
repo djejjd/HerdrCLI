@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { boundSession, codexSessionQuery, modelRoute } from './model.js';
 
 import { footerThreadName } from './client-thread.js';
+import {ccFees,ccKeyTotal} from './cc-switch.mjs';
 import { familyCost, latestBillingKey, latestBillingUsage } from './fee.js';
 
 async function matchesKey(usage) {
@@ -160,12 +161,14 @@ async function readRoute() {
     const model = identity.program === 'omp' ? await ompModel(identity.sessionId).catch(() => null) : identity.model;
     const route = modelRoute(model, resultRoute?.route) ?? {};
     try {
-      const {stdout} = await execute('magpie', ['usage','--csv','all'], {timeout:3500,maxBuffer:16*1024*1024});
+      const {stdout} = await execute('magpie', ['usage','--csv','all'], {timeout:3500,maxBuffer:16*1024*1024}).catch(()=>({stdout:''}));
       const responseIds = identity.program === 'kimi' ? await kimiResponses(identity.sessionId) : identity.program === 'dsh-tui' ? await dshResponses(identity.sessionId) : null;
-      if (process.argv[3]==='active-account' || (direct && process.argv[3]==='native-quota')) {
-        const usage=latestBillingUsage(stdout,identity.sessionId,responseIds,identity.program);
+      const native = direct && process.argv[3]==='native-quota';
+      let usage;
+      if (process.argv[3]==='active-account' || native) {
+        usage=latestBillingUsage(stdout,identity.sessionId,responseIds,identity.program);
         if (usage) usage.verifiedKey=await matchesKey({id:usage.keyId,provider:usage.provider});
-        return {sessionId:identity.sessionId,usage};
+        if (!native) return {sessionId:identity.sessionId,usage};
       }
       let children = [], partial = false;
       try {
@@ -194,7 +197,20 @@ async function readRoute() {
           children.push(...JSON.parse(result.stdout || '[]'));
         } catch { partial = true; }
       }
-      return {...route,sessionId:identity.sessionId,keyCard:await keyBalance(stdout,identity.sessionId,responseIds,identity.program),bill:{...familyCost(stdout,identity.sessionId,children,responseIds,identity.program),partial}};
+      const local = await ccFees(identity,children);
+      const bill = familyCost(stdout,identity.sessionId,children,responseIds,identity.program,local);
+      // 原生栏只传汇总值，不把子任务名称和标识带到状态栏。
+      if (native) {
+        if (bill.source !== 'magpie') usage = null;
+        const keyTotal = bill.source==='cc-switch' && identity.program==='codex' ? await ccKeyTotal() : null;
+        return {sessionId:identity.sessionId,usage,keyTotal,bill:{amount:bill.amount,pending:bill.pending,partial}};
+      }
+      if (!stdout && !local.size) return {...route,sessionId:identity.sessionId,bill:null};
+      if (bill.source === 'cc-switch') {
+        return {model:modelRoute(model)?.model,sessionId:identity.sessionId,keyCard:null,bill:{...bill,partial}};
+      }
+      const keyCard = await keyBalance(stdout,identity.sessionId,responseIds,identity.program);
+      return {...route,sessionId:identity.sessionId,keyCard,bill:{...bill,partial}};
     } catch { return {...route,sessionId:identity.sessionId,bill:null}; }
   } catch { return null; }
 }
