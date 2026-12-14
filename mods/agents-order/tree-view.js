@@ -2,7 +2,8 @@
 import { div, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { run, openOverlay, spaces as liveSpaces } from 'herdr';
-import { machineProjects, machineNames, machineAction, terminalAction, spaceMove } from './unified-sidebar-index.js';
+import { machineProjects, terminalAction, spaceMove } from './unified-sidebar-index.js';
+import { navigate } from './navigation.js';
 
 const keyOf = (type, id) => JSON.stringify([type,id]);
 const chevron = (open, t) => svg('mods/workspace-chrome/chevron-' + (open ? 'down' : 'right') + '.svg')
@@ -15,11 +16,11 @@ function iconButton(id,t) {
     .text_color(t.muted).cursor_pointer().hover(el => el.bg(t.selected).text_color(t.foreground));
 }
 function countLabel(count, t) {
-  return div().flex_none().text_size(11).text_color(t.muted).child(count + ' 待处理');
+  return h_flex().flex_none().items_center().gap(3).text_size(11).text_color(t.working)
+    .child(svg('mods/workspace-chrome/clock.svg').size(12)).child(String(count));
 }
 
-export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
-  const names = machineNames(spaces,machineList.map(m => m.name));
+export function sidebarRows(t, spaces, {name,action}, tree, view, drawAgents) {
   const rows = [];
   const addSpace = s => {
     const key = keyOf('space',s.id), open = !view.folds.has(key);
@@ -30,7 +31,7 @@ export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
     const created = receipt && s.tabs.some(tab => !receipt.has(tab.id));
     const hovered = view.hoveredSpace === s.id && !view.spaceDrag;
     const pinned = view.spacePins.has(s.id);
-    const header = row().id('project-' + s.id).h(26).rounded(4)
+    const header = row().id('project-' + s.id).px(3).gap(4).rounded(6)
       .hover(el => el.bg(t.hover))
       .on_hover((over,cx) => {
         if (over) view.hoveredSpace = s.id;
@@ -46,9 +47,12 @@ export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
           view.spaceDrag = { source:s.id, start:e.position, moved:false, target:null };
           cx.notify();
         })
-        .child(svg('mods/workspace-chrome/folder.svg').size(14).flex_none().text_color(t.muted))
-        .child(div().truncate().font_semibold().text_size(12)
-        .text_color(t.muted).tooltip(s.name).child(s.name)))
+        .child(svg('mods/workspace-chrome/folder.svg').size(15).flex_none().text_color(s.active?t.accent:t.muted))
+        .child(div().min_w(0).truncate().font_semibold().text_size(13)
+          .text_color(s.active?t.accent:t.foreground).tooltip(s.name).child(s.name))
+        .when(s.active && s.branch, el=>el.child(h_flex().items_center().gap(3).min_w(0).flex_1().text_color(t.dim)
+          .child(svg('mods/workspace-chrome/git-branch.svg').size(12).flex_none())
+          .child(div().min_w(0).truncate().text_size(11).tooltip(s.branch).child(s.branch)))))
       .when(!open && count > 0, el => el.child(countLabel(count,t)))
       .when(hovered || pinned, el => el.child(iconButton('pin-space-' + s.id,t)
         .tooltip(pinned ? '取消置顶' : '置顶 Space').when(pinned, btn => btn.text_color(t.accent))
@@ -75,7 +79,7 @@ export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
             });
             cx.notify();
           }).child(svg('mods/workspace-chrome/' + (created ? 'check' : 'plus') + '.svg').size(14))));
-    const group = v_flex().id('space-group-' + s.id).relative().mt(6).flex_none()
+    const group = v_flex().id('space-group-' + s.id).relative().mt(rows.length ? 16 : 6).flex_none()
       .on_mouse_move((e,cx) => {
         const d = view.spaceDrag;
         if (!d) return;
@@ -95,47 +99,18 @@ export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
           const after = e.local_position && e.bounds && e.local_position.y >= e.bounds.height / 2;
           const move = spaceMove(liveSpaces(),d.source,s.id,Boolean(after));
           if (move) run('space.move',move);
-        } else if (d.source === s.id) run('space.select',{id:s.id});
+        } else if (d.source === s.id) navigate(view,{space:s.id},{spaces:liveSpaces(),run,cx});
         cx.notify();
       })
       .when(drag?.moved && drag.source === s.id, el => el.opacity(0.65))
       .child(header)
-      .when(open && s.active && s.branch, el => el.child(div().id('branch-' + s.id).tooltip(s.branch).pl(51).pb(2).text_size(11.5).text_color(t.dim)
-        .child(s.branch.replace(/([/-])/g,'$1\u200b'))))
-      .when(open && members.length, el => el.child(v_flex().relative().pl(24)
-        .child(div().absolute().left(16).top(4).bottom(16).w(1).bg(t.border))
+      .when(open && members.length, el => el.child(v_flex().relative().pl(20)
+        .child(div().absolute().left(11).top(0).bottom(24).w(1).bg(t.border))
         .children(drawAgents(members))))
       .when(mark, el => el.child(div().absolute().left(1).right(1).h(2).bg(t.accent)
         .when(drag.after, line => line.bottom(0)).when(!drag.after,line => line.top(0))));
     rows.push(group);
   };
-  const active = spaces.find(space => space.active)?.machine ?? null;
-  const name = view.selectedMachine === undefined ? active : view.selectedMachine;
-  const action = machineAction(name,machineList);
-  const options = names.length ? names : [null];
-  rows.push(row().id('machine-picker').child(div().flex_1().truncate().font_semibold()
-    .when(options.length > 1, el => el.cursor_pointer().on_click((_e,cx) => {
-      view.machineMenu = !view.machineMenu;
-      cx.notify();
-    })).child((name ?? '本机') + (options.length > 1 ? ' ▾' : '')))
-    .child((action === '+' ? iconButton('machine-action',t) : h_flex().id('machine-action').h(26).px(8).gap(4).items_center().rounded(6).text_size(12).hover(el => el.bg(t.hover)).cursor_pointer()).tooltip(action === '+' ? '新建工作区' : '机器设置')
-      .on_click(() => action === '+' ? run('space.new',{machine:name ?? ''}) : run('app.settings',{section:'machines'}))
-      .child(action === '+' ? svg('mods/workspace-chrome/plus.svg').size(14) : action)));
-  if (view.machineMenu) {
-    for (const option of options) rows.push(row().id(keyOf('machine',option)).cursor_pointer()
-      .on_click((_e,cx) => {
-        view.selectedMachine = option;
-        view.machineMenu = false;
-        const targets = machineProjects(spaces,option,view.spacePins);
-        const target = targets.find(space => space.id === view.lastProjects?.get(option)) ?? targets[0];
-        view.lastProjects ??= new Map();
-        const previous = spaces.find(space => space.active);
-        if (previous) view.lastProjects.set(previous.machine ?? null,previous.id);
-        run(target ? 'layout.show' : 'layout.hide',{id:'work'});
-        if (target) run('space.select',{id:target.id});
-        cx.notify();
-      }).child(option ?? '本机'));
-  }
   const projects = machineProjects(spaces,name,view.spacePins);
   projects.forEach(addSpace);
   if (!projects.length) rows.push(div().px(8).text_color(t.dim).child(action === '+' ? '暂无工作区' : '机器未连接'));

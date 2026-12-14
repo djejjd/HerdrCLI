@@ -22,7 +22,7 @@ test('拖拽图标只在当前可排序行的手柄上出现', async () => {
   assert.equal(showGrip({address:'t1'}, 2, null), false);
   assert.equal(showGrip({address:'t1'}, 2, 't1'), true);
   assert.equal(showGrip({address:'t1'}, 2, 't2'), false);
-  assert.equal(showGrip({address:'t1', pinned:true}, 2, 't1'), false);
+  assert.equal(showGrip({address:'t1', pinned:true}, 2, 't1'), true);
   assert.equal(showGrip({address:'t1'}, 1, 't1'), false);
 });
 

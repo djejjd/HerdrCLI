@@ -19,7 +19,7 @@ test('同组含 shell 时按松手位置写入标签，清除预览后仍保持�
   globalThis.dropTerminals=['a','b'].map(address=>({address,state:'live',labels:{}}));
   const members=['a','b'].map(address=>({address,space:'s'}));
   const view=new Agents();
-  Object.assign(view,{busy:new Set(),previews:new Map(),drag:{space:'s',address:'a',members,origin:0,target:0,start:15,y:15,zoom:1,grabOffset:15,centers:[15,49]}});
+  Object.assign(view,{busy:new Set(),previews:new Map(),drag:{space:'s',address:'a',members,pinned:false,top:0,bottom:80,origin:0,target:0,start:16,y:16,zoom:1,grabOffset:16,centers:[16,56]}});
   let saved;
   let expire;
   const cx={notify(){},spawn(fn){saved=fn(cx)},timer:{after(ms,fn){assert.equal(ms,800);expire=fn;return {cancel(){}}}}};

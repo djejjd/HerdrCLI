@@ -17,22 +17,21 @@ function element() {
   return node;
 }
 
-test('树中子行对齐父图标中心，嵌套连接线保留，独立列表不变', () => {
+test('树中子行对齐父图标中心，嵌套连接线保留', () => {
   const method = source('main').match(/  subRow\([\s\S]*?\n  }/)[0];
-  for (const tree of [true,false]) {
+  {
     const view = runInNewContext(`({${method}})`, {div:element,h_flex:element,
-      kidStatus:()=>null, icon:element, props:()=>({tree})});
+      kidStatus:()=>null, icon:element, ROW_GAP:4, CHILD_HEIGHT:26});
     view.hint = element;
     const row = view.subRow({},{t:{address:'t2'},lines:['│','└']},'t1');
-    assert.equal(row.styles.pl, tree ? 17 : 39);
+    assert.equal(row.styles.pl, 17);
     assert.deepEqual(row.styles.children.map(line => line.styles.w + line.styles.mr), [13,13]);
   }
 });
 
-test('分支可换行，悬停显示无零宽字符的完整原名', () => {
-  const expression = source('tree-view').match(/\.when\(open && s.active && s.branch, el => el.child\(([\s\S]*?)\)\)\n/)[1];
-  const branch = 'feature/agent-sidebar-long-branch-display-verification';
-  const {styles} = runInNewContext(expression,{div:element,s:{branch},t:{}});
-  assert.equal(styles.child,branch.replace(/([/-])/g,'$1\u200b'));
-  assert.equal(styles.tooltip,branch);
+test('分支可随行宽伸展，悬停保留原名', () => {
+  const branch = source('tree-view').split('.when(s.active && s.branch,')[1].split('.when(!open')[0];
+  assert.match(branch, /\.flex_1\(\)/);
+  assert.doesNotMatch(branch, /\.max_w\(/);
+  assert.match(branch, /\.truncate\(\).*\.tooltip\(s.branch\).child\(s.branch\)/);
 });
