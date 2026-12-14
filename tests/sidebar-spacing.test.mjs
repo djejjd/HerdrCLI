@@ -25,6 +25,7 @@ test('树中子行对齐父图标中心，嵌套连接线保留', () => {
     view.hint = element;
     const row = view.subRow({},{t:{address:'t2'},lines:['│','└']},'t1');
     assert.equal(row.styles.pl, 17);
+    assert.equal(row.styles.pr, 4);
     assert.deepEqual(row.styles.children.map(line => line.styles.w + line.styles.mr), [13,13]);
   }
 });
@@ -34,4 +35,11 @@ test('分支可随行宽伸展，悬停保留原名', () => {
   assert.match(branch, /\.flex_1\(\)/);
   assert.doesNotMatch(branch, /\.max_w\(/);
   assert.match(branch, /\.truncate\(\).*\.tooltip\(s.branch\).child\(s.branch\)/);
+});
+
+test('主行和内部任务的状态图标共用 4px 右边距', () => {
+  const main = source('main');
+  const padding = prefix => Number(main.split(prefix).at(-1).match(/\.pr\((\d+)\)/)[1]);
+  assert.equal(padding('.id(`ag-${a.address}`)'), 4);
+  assert.equal(padding('const virtualRow ='), 4);
 });
