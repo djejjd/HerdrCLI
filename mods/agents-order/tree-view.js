@@ -50,7 +50,7 @@ export function sidebarRows(t, spaces, {name,action}, tree, view, drawAgents) {
         .child(svg('mods/workspace-chrome/folder.svg').size(15).flex_none().text_color(s.active?t.accent:t.muted))
         .child(div().min_w(0).truncate().font_semibold().text_size(13)
           .text_color(s.active?t.accent:t.foreground).tooltip(s.name).child(s.name))
-        .when(s.active && s.branch, el=>el.child(h_flex().items_center().gap(3).min_w(0).max_w(72).text_color(t.dim)
+        .when(s.active && s.branch, el=>el.child(h_flex().items_center().gap(3).min_w(0).flex_1().text_color(t.dim)
           .child(svg('mods/workspace-chrome/git-branch.svg').size(12).flex_none())
           .child(div().min_w(0).truncate().text_size(11).tooltip(s.branch).child(s.branch)))))
       .when(!open && count > 0, el => el.child(countLabel(count,t)))
