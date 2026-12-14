@@ -100,7 +100,7 @@ export function sidebarRows(t, spaces, machineList, tree, view, drawAgents) {
       })
       .when(drag?.moved && drag.source === s.id, el => el.opacity(0.65))
       .child(header)
-      .when(open && s.active && s.branch, el => el.child(div().pl(51).pb(2).text_size(11.5).text_color(t.dim)
+      .when(open && s.active && s.branch, el => el.child(div().id('branch-' + s.id).tooltip(s.branch).pl(51).pb(2).text_size(11.5).text_color(t.dim)
         .child(s.branch.replace(/([/-])/g,'$1\u200b'))))
       .when(open && members.length, el => el.child(v_flex().relative().pl(24)
         .child(div().absolute().left(16).top(4).bottom(16).w(1).bg(t.border))

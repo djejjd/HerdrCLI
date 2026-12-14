@@ -826,7 +826,8 @@ export default class Agents extends View {
     const on = k.address === shown;
     return h_flex()
       .id(`sub-${k.address}`)
-      .pl(39)
+      // 树线与父行图标中心、内部任务的连接线对齐。
+      .pl(props()?.tree ? 17 : 39)
       .pr(8)
       .rounded(8)
       .h(26)
