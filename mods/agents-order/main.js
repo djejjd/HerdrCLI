@@ -745,7 +745,7 @@ export default class Agents extends View {
     return h_flex()
       .id(`sub-${k.address}`)
       .pl(17)
-      .pr(8)
+      .pr(4)
       .rounded(8)
       .h(CHILD_HEIGHT)
       .flex_none()
@@ -868,7 +868,7 @@ export default class Agents extends View {
     }
     const virtualRow = (kid, index, siblings) => {
       const names = {working:'运行中',permission:'待授权',reply:'待回应',review:'待审核',idle:'空闲',blocked:'阻塞',unknown:'状态未知',completed:'本轮已完成'};
-      return h_flex().relative().pl(38).pr(8).h(CHILD_HEIGHT).flex_none().gap(5).items_center().tooltip(names[kid.state])
+      return h_flex().relative().pl(38).pr(4).h(CHILD_HEIGHT).flex_none().gap(5).items_center().tooltip(names[kid.state])
         .when(Boolean(kid.id),el=>el.id('internal-'+kid.id).cursor_pointer().on_click(()=>this.openTaskRecord({name:kid.name,summary:['Codex 内部任务',names[kid.state],kid.model,...(kid.events ?? [])].filter(Boolean).join('\n')})))
         .child(div().absolute().left(17).top(index === 0 ? -ROW_GAP : 0).bottom(index === siblings.length - 1 ? CHILD_HEIGHT / 2 : 0).w(1).bg(t.border))
         .child(div().absolute().left(17).top(CHILD_HEIGHT / 2).w(14).h(1).bg(t.border))
