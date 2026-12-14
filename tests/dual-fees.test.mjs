@@ -117,13 +117,17 @@ test('Key 金额按当前配置隔离，跨进程共享 60 秒，失败保留 Se
       if(String(url)!=='https://example.invalid/v1/usage') return {ok:false};
       appendFileSync(process.env.HOME+'/calls','x');
       if(opt.redirect!=='error'||!opt.signal) throw Error();
-      await new Promise(resolve=>setTimeout(resolve,100));
+      if(process.env.MODE==='switch') (await import('node:fs')).writeFileSync(process.env.HOME+'/.codex/config.toml','');
+      if(process.env.MODE==='retry' && !globalThis.retried) {globalThis.retried=true; throw Error('timeout',{cause:{code:'UND_ERR_CONNECT_TIMEOUT'}});}
+      if(process.env.MODE==='offline') throw Error();
+      const {setTimeout:delay}=await import('node:timers/promises');
+      await delay(process.env.MODE==='slow'?4500:100,null,{signal:opt.signal});
       const key=new Headers(opt.headers).get('authorization');
       if(key==='Bearer failed') throw Error();
       return {ok:true,json:async()=>({unit:'USD',remaining:99.99,usage:{total:{cost:90,actual_cost:key==='Bearer first'?4.567:0}}})};
     };`);
-  const read=async(offset=0)=>{
-    const env={HOME:home,TMPDIR:home,PATH:`${home}:/usr/bin:/bin`,NODE_OPTIONS:`--import=${mock}`,OFFSET:String(offset)};
+  const read=async(offset=0,MODE='')=>{
+    const env={MODE,HOME:home,TMPDIR:home,PATH:`${home}:/usr/bin:/bin`,NODE_OPTIONS:`--import=${mock}`,OFFSET:String(offset)};
     const {stdout}=await promisify(execFile)(process.execPath,['mods/pane-grid/read.mjs',id,'codex','native','m'],{env});
     return JSON.parse(stdout).billing;
   };
@@ -146,6 +150,24 @@ test('Key 金额按当前配置隔离，跨进程共享 60 秒，失败保留 Se
   assert.equal(calls(),4);
   assert.deepEqual(await read(11000),['S $1.25','0/0']);
   assert.equal(calls(),5);
+  select('first');
+  assert.deepEqual(await read(125000,'offline'),expected);
+  assert.deepEqual(await read(126000,'offline'),expected);
+  assert.equal(calls(),6);
+  assert.deepEqual(await read(400000,'offline'),['S $1.25','0/0']);
+  sql('DELETE FROM proxy_request_logs');
+  select('slow');
+  const start=Date.now();
+  assert.deepEqual(await read(0,'slow'),['0/0']);
+  assert.ok(Date.now()-start<3500);
+  await new Promise(resolve=>setTimeout(resolve,4600));
+  assert.deepEqual(await read(),['Key $0.00','0/0']);
+  select('retry');
+  assert.deepEqual(await read(0,'retry'),['Key $0.00','0/0']);
+  select('inflight');
+  assert.deepEqual(await read(0,'switch'),['0/0']);
+  select('new','slow');
+  assert.deepEqual(await read(),['0/0']);
 });
 
 test('CC Switch 查询只提取美元余额和真实窗口，供应商分组不暴露标识',async t=>{

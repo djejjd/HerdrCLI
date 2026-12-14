@@ -3,7 +3,8 @@ import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile,open,unlink,stat,lstat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 
@@ -75,8 +76,13 @@ async function currentKey() {
 // 只认美元实际消费，失败也短暂缓存，避免每次刷新都请求中转站。
 async function requestTotal({origin,key}) {
   try {
-    const response = await fetch(origin+'/v1/usage',{
-      headers:{Authorization:`Bearer ${key}`},redirect:'error',signal:AbortSignal.timeout(4000)
+    const options={
+      headers:{Authorization:`Bearer ${key}`},redirect:'error',signal:AbortSignal.timeout(25000)
+    };
+    const request=()=>fetch(origin+'/v1/usage',options);
+    const response=await request().catch(error=>{
+      if (error.cause?.code!=='UND_ERR_CONNECT_TIMEOUT' || options.signal.aborted) throw error;
+      return request();
     });
     if (!response.ok) return null;
     const data = await response.json();
@@ -84,55 +90,78 @@ async function requestTotal({origin,key}) {
   } catch { return null; }
 }
 
+// 失败后只沿用同一 Key 的累计消费，不延长成功时间，也不复用余额和窗口。
 async function cachedAmount(file) {
   try {
-    const {time,amount} = JSON.parse(await readFile(file,'utf8'));
-    const age = Date.now()-time;
-    if (age>=0 && age<(amount===null?10000:60000) && (amount===null || Array.isArray(amount?.windows))) return amount;
-  } catch { /* 首次读取或缓存不完整。 */ }
-  return undefined;
+    const {time,amount,last}=JSON.parse(await readFile(file,'utf8'));
+    const age=Date.now()-time;
+    if (age<0 || !Number.isFinite(age)) return {};
+    const prior=amount===null ? last : {time,value:amount?.amount};
+    const valid=Number.isFinite(prior?.value) && prior.value>=0 &&
+      Date.now()>=prior.time && Date.now()-prior.time<300000;
+    const fallback=valid ? {amount:prior.value,balance:null,windows:[]} : null;
+    if (amount===null && age<10000) return {hit:fallback};
+    if (age<60000 && Array.isArray(amount?.windows)) return {hit:amount};
+    return {last:valid ? prior : null,fallback};
+  } catch { return {}; }
 }
 
 // 同一用户的终端共享短时结果。锁持有者退出后由下一次刷新恢复。
-async function sharedTotal(target) {
+async function sharedTotal(target,worker=false) {
   const dir = join(tmpdir(),'herdr-key-usage-'+process.getuid());
   await mkdir(dir,{recursive:true,mode:0o700});
   const info = await lstat(dir);
   if (!info.isDirectory() || info.uid!==process.getuid() || (info.mode & 0o077)) return null;
-  const file = join(dir,'v2-'+target.id), lock = file+'.lock';
+  const file = join(dir,'v3-'+target.id), lock = file+'.lock';
   const cached = await cachedAmount(file);
-  if (cached!==undefined) return cached;
-  let handle;
-  try { handle = await open(lock,'wx',0o600); }
-  catch (error) {
-    if (error.code!=='EEXIST') return null;
-    if (Date.now()-(await stat(lock)).mtimeMs>15000) await unlink(lock).catch(()=>{});
-    for (let i=0;i<42;i++) {
-      await delay(100);
-      const value = await cachedAmount(file);
-      if (value!==undefined) return value;
-    }
-    return null;
-  }
+  if (cached.hit!==undefined) return cached.hit;
+  if (!worker) return refreshUsage(file,lock,cached);
+  const handle=await open(lock,'wx',0o600);
   try {
     const recent = await cachedAmount(file);
-    if (recent!==undefined) return recent;
+    if (recent.hit!==undefined) return recent.hit;
     const amount = await requestTotal(target);
-    await writeFile(file,JSON.stringify({time:Date.now(),amount}),{mode:0o600});
-    return amount;
+    await writeFile(file,JSON.stringify({time:Date.now(),amount,last:amount ? undefined : recent.last}),{mode:0o600});
+    return amount ?? (await cachedAmount(file)).hit ?? null;
   } finally {
     await handle.close().catch(()=>{});
     await unlink(lock).catch(()=>{});
   }
 }
 
-// 请求期间发生切换时丢弃旧结果。读取失败只隐藏 Key。
+// 锁由一次性子进程持有。前台最多等约一秒，慢响应留给下一轮读取。
+async function refreshUsage(file,lock,cached) {
+  const info=await stat(lock).catch(()=>null);
+  if (info && Date.now()-info.mtimeMs>35000) await unlink(lock).catch(()=>{});
+  if (!info) {
+    const child=spawn(process.execPath,[fileURLToPath(import.meta.url),'refresh'],
+      {detached:true,stdio:'ignore'});
+    child.on('error',()=>{});
+    child.unref();
+  }
+  for (let i=0;i<20;i++) {
+    await delay(50);
+    const value=await cachedAmount(file);
+    if (value.hit!==undefined) return value.hit;
+  }
+  return cached.fallback ?? null;
+}
+
+// 后台自行复核配置，参数中不传递凭据或站点。锁竞争失败直接退出。
+if (process.argv[1]===fileURLToPath(import.meta.url) && process.argv[2]==='refresh') {
+  try {
+    const target=await currentKey();
+    if (target) await sharedTotal(target,true);
+  } catch (error) { if (error.code!=='EEXIST') process.exitCode=1; }
+}
+
+// 请求期间发生切换时丢弃旧结果。
 export async function ccUsage() {
   try {
-    const target = await currentKey();
+    const target=await currentKey();
     if (!target) return null;
-    const amount = await sharedTotal(target);
-    return (await currentKey())?.id===target.id ? amount : null;
+    const data=await sharedTotal(target);
+    return (await currentKey())?.id===target.id ? data : null;
   } catch { return null; }
 }
 

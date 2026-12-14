@@ -210,7 +210,7 @@ async function readRoute() {
       if (native) {
         if (bill.source !== 'magpie') usage = null;
         if (usage?.keyId) usage.verifiedKey=await matchesKey({id:usage.keyId,provider:usage.provider});
-        const cc = bill.source==='cc-switch' && identity.program==='codex' ? await ccUsage() : null;
+        const cc = bill.source!=='magpie' && identity.program==='codex' ? await ccUsage() : null;
         const keyTotal = cc?.amount ?? magpieTotal(stdout,usage);
         return {sessionId:identity.sessionId,source:bill.source,usage,keyTotal,cc,bill:{amount:bill.amount,pending:bill.pending,partial}};
       }
