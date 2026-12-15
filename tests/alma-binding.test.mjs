@@ -71,3 +71,34 @@ test('复核时会话或 footer 已变化，不能再用旧快照写任一标签
     assert.equal(syncEvent(terminal,{hook_event_name:'SessionStart',session_id:id},42,10,{...io,entered:10}),'changed');
   }
 });
+
+test('同会话确认推进时间，过期事件与重复事件均不能倒退',async()=>{
+  const {syncEvent}=await import('../mods/agents-order/session-hook.mjs');
+  const current={...terminal,labels:{}};
+  const apply=(key,entered)=>syncEvent(current,{hook_event_name:'UserPromptSubmit',session_id:key},42,10,{
+    entered,probe:(_,candidate)=>candidate,read:()=>current,write:(_, ...labels)=>{
+      for(const pair of labels){const i=pair.indexOf('=');current.labels[pair.slice(0,i)]=pair.slice(i+1);}
+    },
+  });
+  apply(other,200);apply(other,400);apply(other,300);
+  assert.equal(apply(id,350),'changed');
+  assert.equal(JSON.parse(current.labels['workbench.footer.binding']).entered,400);
+});
+test('跨进程保护读写，失败和正常退出后均释放锁',async t=>{
+  const {withBindingLock}=await import('../mods/agents-order/session-hook.mjs');
+  const {mkdtempSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {spawnSync}=await import('node:child_process');
+  const dir=mkdtempSync(tmpdir()+'/herdr-hook-');
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const path=dir+'/guard.sqlite';
+  const url=new URL('../mods/agents-order/session-hook.mjs',import.meta.url).href;
+  const child=()=>spawnSync(process.execPath,['--input-type=module','-e',`
+    import {withBindingLock} from ${JSON.stringify(url)};
+    try {withBindingLock(${JSON.stringify(path)},()=>{},30)}
+    catch(e){process.exitCode=e.errcode===5?7:1}
+  `],{timeout:3000}).status;
+  assert.throws(()=>withBindingLock(path,()=>{assert.equal(child(),7);throw Error('interrupted')}),/interrupted/);
+  assert.equal(child(),0);
+  assert.equal(child(),0);
+});

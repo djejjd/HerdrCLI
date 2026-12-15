@@ -40,8 +40,18 @@ export function syncEvent(terminal,event,owner,started,io) {
   try { previous=JSON.parse(terminal.labels?.['workbench.footer.binding'] ?? 'null'); } catch {}
   const sameOwner=previous?.pid===owner && previous.started===started && previous.created_ms===terminal.created_ms;
   if(sameOwner && previous.entered>=entered && previous.sessionId!==binding.sessionId) return 'changed';
-  binding.entered=sameOwner && previous.sessionId===binding.sessionId && previous.entered || entered;
+  binding.entered=sameOwner && Number.isFinite(previous.entered) ? Math.max(previous.entered,entered) : entered;
   return syncAlma(terminal,event.session_id,{...io,footer:JSON.stringify(binding)});
+}
+
+// 用独立的空 SQLite 文件做进程锁。连接关闭或进程退出均释放，不锁 Codex 的数据库。
+export function withBindingLock(path,action,timeout=4000) {
+  const {DatabaseSync}=process.getBuiltinModule('node:sqlite');
+  const db=new DatabaseSync(path);
+  try {
+    db.exec(`PRAGMA busy_timeout=${timeout}; BEGIN IMMEDIATE`);
+    return action();
+  } finally { db.close(); }
 }
 
 async function run() {
@@ -53,19 +63,22 @@ async function run() {
   stage='owner';
   const owner=codexAncestor();
   if (!owner || (process.env.CODEX_THREAD_ID && process.env.CODEX_THREAD_ID!==event.session_id)) return;
-  stage='terminal-read';
-  const addresses=/^t[a-z0-9]+$/.test(address ?? '') ? [address] : JSON.parse(command('hc',['ls','--json'])).terminals.filter(item=>item.state==='live' && /^t[a-z0-9]+$/.test(item.address)).map(item=>item.address);
-  const matches=addresses.map(id=>JSON.parse(command('hc',['get',id]))).filter(item=>item.foreground?.pid===owner);
-  if(matches.length!==1) return;
-  const terminal=matches[0];
-  if (!['SessionStart','UserPromptSubmit'].includes(event.hook_event_name)) {stage='unsupported-event';return;}
-  stage='alma-probe';
-  const started=Math.floor(Date.parse(command('/bin/ps',['-p',String(owner),'-o','lstart=']).trim())/1000);
-  const result=syncEvent(terminal,event,owner,started,{
-    read:id=>JSON.parse(command('hc',['get',id])),
-    write:(id,...labels)=>command('hc',['label',id,...labels]),
+  stage='binding-lock';
+  withBindingLock(join(homedir(),'.codex','herdr-binding-lock.sqlite'),()=>{
+    stage='terminal-read';
+    const addresses=/^t[a-z0-9]+$/.test(address ?? '') ? [address] : JSON.parse(command('hc',['ls','--json'])).terminals.filter(item=>item.state==='live' && /^t[a-z0-9]+$/.test(item.address)).map(item=>item.address);
+    const matches=addresses.map(id=>JSON.parse(command('hc',['get',id]))).filter(item=>item.foreground?.pid===owner);
+    if(matches.length!==1) return;
+    const terminal=matches[0];
+    if (!['SessionStart','UserPromptSubmit'].includes(event.hook_event_name)) {stage='unsupported-event';return;}
+    stage='alma-probe';
+    const started=Math.floor(Date.parse(command('/bin/ps',['-p',String(owner),'-o','lstart=']).trim())/1000);
+    const result=syncEvent(terminal,event,owner,started,{
+      read:id=>JSON.parse(command('hc',['get',id])),
+      write:(id,...labels)=>command('hc',['label',id,...labels]),
+    });
+    stage=result==='bound'?'bound':'alma-'+result;
   });
-  stage=result==='bound'?'bound':'alma-'+result;
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) await run().catch(()=>{}).finally(diagnostic);
