@@ -1,0 +1,47 @@
+// 验证真实前台会话和 Alma 的绑定契约，不依赖真实用户消息。
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {syncAlma} from '../mods/agents-order/alma-binding.mjs';
+const id='01234567-1234-1234-1234-012345678901';
+const other='12345678-1234-1234-1234-012345678901';
+const terminal={address:'t1',created_ms:5,state:'live',foreground:{name:'codex',pid:42},labels:{}};
+function fixture({current=terminal,probe=()=>id,write=()=>{}}={}) {
+  return {read:()=>current,probe,write};
+}
+test('新建、恢复或纠正同目录错绑时只写指定终端',()=>{
+  for(const old of [undefined,`codex:id:${other}`]){
+    const current={...terminal,labels:{'alma.session':old}};
+    const calls=[];
+    assert.equal(syncAlma(current,id,fixture({current,write:(...args)=>calls.push(args)})),'bound');
+    assert.deepEqual(calls,[['t1',`alma.session=codex:id:${id}`,'alma.session.by=codex-3']]);
+  }
+});
+test('不抢占切换后的终端、并发更新、子任务或其他类型标签',()=>{
+  for(const change of [{state:'dead'},{created_ms:6},{foreground:{name:'codex',pid:43}},{foreground:{name:'pi',pid:42}},{labels:{'alma.session':'pi:id:1'}},{labels:{'alma.session':`codex:id:${other}`}}]){
+    assert.equal(syncAlma(terminal,id,fixture({current:{...terminal,...change},write:assert.fail})),'changed');
+  }
+  for(const candidate of [null,other,'invalid'])assert.equal(syncAlma(terminal,id,fixture({probe:()=>candidate,write:assert.fail})),'unverified');
+});
+test('同一会话重复提交幂等，外部提供商标签不改',()=>{
+  for(const [value,expected] of [[`codex:id:${id}`,'bound'],['claude:id:old','foreign']]){
+    const current={...terminal,labels:{'alma.session':value,'alma.session.by':'codex-3'}};
+    assert.equal(syncAlma(current,id,fixture({current,write:assert.fail})),expected);
+  }
+});
+test('失败明确区分身份查询、重新读取、写入',()=>{
+  for(const phase of ['probe','read','write'])assert.equal(syncAlma(terminal,id,{...fixture(),[phase]:()=>{throw Error('sensitive')}}),`failed-${phase}`);
+});
+test('/new 保留旧主线程时只验证事件所属线程，拒绝未打开或子任务线程',async()=>{
+  const {primarySession}=await import('../mods/agents-order/alma-binding.mjs');
+  const home=process.env.CODEX_HOME || (await import('node:os')).homedir()+'/.codex';
+  const files=[other,id].map(key=>`n${home}/sessions/2026/rollout-test-${key}.jsonl`).join('\n');
+  const run=(program,args)=>{
+    if(program.endsWith('lsof'))return files;
+    assert.ok(!args.at(-1).includes(other));
+    return id;
+  };
+  assert.equal(primarySession(42,id,run),id);
+  assert.equal(primarySession(42,id.replace('0123','9999'),run),null);
+  assert.equal(primarySession(42,id,program=>program.endsWith('lsof')?files:''),null);
+  assert.equal(syncAlma(terminal,id,fixture({probe:(pid,key)=>primarySession(pid,key,run)})),'bound');
+});

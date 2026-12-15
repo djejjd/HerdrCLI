@@ -1,3 +1,4 @@
+import {syncAlma} from './alma-binding.mjs';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {writeFileSync} from 'node:fs';
@@ -16,7 +17,7 @@ export function eventBinding(event,terminal,owner,started) {
 }
 
 function command(program,args) {
-  return execFileSync(program==='hc'?join(homedir(),'.local/bin/hc'):program,args,{encoding:'utf8',timeout:1500,stdio:['ignore','pipe','ignore']});
+  return execFileSync(program==='hc'?join(homedir(),'.local/bin/hc'):program,args,{encoding:'utf8',env:{...process.env,LC_ALL:'C'},timeout:1500,stdio:['ignore','pipe','ignore']});
 }
 
 function codexAncestor() {
@@ -44,11 +45,19 @@ async function run() {
   const matches=addresses.map(id=>JSON.parse(command('hc',['get',id]))).filter(item=>item.foreground?.pid===owner);
   if(matches.length!==1) return;
   const terminal=matches[0];
+  if (!['SessionStart','UserPromptSubmit'].includes(event.hook_event_name)) {stage='unsupported-event';return;}
+  stage='alma-probe';
+  const result=syncAlma(terminal,event.session_id,{
+    read:id=>JSON.parse(command('hc',['get',id])),
+    write:(id,...labels)=>command('hc',['label',id,...labels]),
+  });
+  stage='alma-'+result;
   const started=Math.floor(Date.parse(command('/bin/ps',['-p',String(owner),'-o','lstart=']).trim())/1000);
   const binding=eventBinding(event,terminal,owner,started);
-  stage=binding?'write':'foreground';
-  if (binding && terminal.labels?.['workbench.footer.binding']!==JSON.stringify(binding)) command('hc',['label',terminal.address,'workbench.footer.binding='+JSON.stringify(binding)]);
-  if (binding) stage='bound';
+  if (!binding) {stage+='-footer-skipped';return;}
+  stage+='-footer-write';
+  if (terminal.labels?.['workbench.footer.binding']!==JSON.stringify(binding)) command('hc',['label',terminal.address,'workbench.footer.binding='+JSON.stringify(binding)]);
+  stage=result==='bound'?'bound':'alma-'+result;
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) await run().catch(()=>{}).finally(diagnostic);
