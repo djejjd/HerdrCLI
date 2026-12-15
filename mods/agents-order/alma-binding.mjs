@@ -21,24 +21,30 @@ export function primarySession(pid,expected,run=execFileSync) {
 }
 
 // 事件和进程必须相符。读取身份期间终端或标签有变化则让下一次事件处理。
-export function syncAlma(terminal,id,{probe=primarySession,read,write}) {
+export function syncAlma(terminal,id,{probe=primarySession,read,write,footer}) {
   const {address,foreground,labels={}}=terminal;
   const previous=labels['alma.session'];
-  if(previous && !previous.startsWith('codex:id:')) return 'foreign';
+  const foreign=previous && !previous.startsWith('codex:id:');
+  if(foreign && !footer) return 'foreign';
   if(!/^t[a-z0-9]+$/.test(address) || terminal.state!=='live' || foreground?.name!=='codex'
     || !Number.isSafeInteger(foreground.pid) || foreground.pid<=0 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return 'unverified';
   const value='codex:id:'+id;
   let phase='probe';
   try {
     if(probe(foreground.pid,id)!==id) return 'unverified';
-    if(previous===value && labels['alma.session.by']==='codex-3') return 'bound';
+    const updates=[];
+    if(!foreign && (previous!==value || labels['alma.session.by']!=='codex-3'))
+      updates.push('alma.session='+value,'alma.session.by=codex-3');
+    if(footer && labels['workbench.footer.binding']!==footer) updates.push('workbench.footer.binding='+footer);
+    if(!updates.length) return foreign?'foreign':'bound';
     phase='read';
     const now=read(address);
     if(now.address!==address || now.created_ms!==terminal.created_ms || now.state!=='live'
       || now.foreground?.name!=='codex' || now.foreground.pid!==foreground.pid
+      || now.labels?.['workbench.footer.binding']!==labels['workbench.footer.binding']
       || now.labels?.['alma.session']!==previous || now.labels?.['alma.session.by']!==labels['alma.session.by']) return 'changed';
     phase='write';
-    write(address,'alma.session='+value,'alma.session.by=codex-3');
-    return 'bound';
+    write(address,...updates);
+    return foreign?'foreign':'bound';
   } catch {return 'failed-'+phase;}
 }

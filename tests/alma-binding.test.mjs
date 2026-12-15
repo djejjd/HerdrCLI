@@ -45,3 +45,29 @@ test('/new 保留旧主线程时只验证事件所属线程，拒绝未打开或
   assert.equal(primarySession(42,id,program=>program.endsWith('lsof')?files:''),null);
   assert.equal(syncAlma(terminal,id,fixture({probe:(pid,key)=>primarySession(pid,key,run)})),'bound');
 });
+
+test('Hook 切换时同时更新两个标签，迟到的旧事件不能覆盖新会话',async()=>{
+  const {syncEvent}=await import('../mods/agents-order/session-hook.mjs');
+  let current=terminal;
+  const writes=[];
+  const apply=(key,entered)=>syncEvent(current,{hook_event_name:'UserPromptSubmit',session_id:key},42,10,{
+    entered,probe:(_,candidate)=>candidate,read:()=>current,write:(_, ...labels)=>{
+      writes.push(labels);
+      current={...current,labels:{...current.labels}};
+      for(const pair of labels){const i=pair.indexOf('=');current.labels[pair.slice(0,i)]=pair.slice(i+1);}
+    },
+  });
+  assert.equal(apply(id,100),'bound');
+  assert.equal(apply(other,200),'bound');
+  assert.equal(apply(id,150),'changed');
+  assert.equal(writes.length,2);
+  assert.equal(current.labels['alma.session'],`codex:id:${other}`);
+  assert.equal(JSON.parse(current.labels['workbench.footer.binding']).sessionId,other);
+});
+test('复核时会话或 footer 已变化，不能再用旧快照写任一标签',async()=>{
+  const {syncEvent}=await import('../mods/agents-order/session-hook.mjs');
+  for(const labels of [{'alma.session':`codex:id:${other}`},{'workbench.footer.binding':'changed'}]){
+    const io=fixture({current:{...terminal,labels},write:assert.fail});
+    assert.equal(syncEvent(terminal,{hook_event_name:'SessionStart',session_id:id},42,10,{...io,entered:10}),'changed');
+  }
+});

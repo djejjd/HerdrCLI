@@ -31,6 +31,19 @@ function codexAncestor() {
   return null;
 }
 
+// 用钩子进程开始时间区分同一终端的并发事件，不按文件修改时间猜会话。
+export function syncEvent(terminal,event,owner,started,io) {
+  const binding=eventBinding(event,terminal,owner,started);
+  if(!binding) return 'unverified';
+  const entered=io.entered ?? performance.timeOrigin;
+  let previous;
+  try { previous=JSON.parse(terminal.labels?.['workbench.footer.binding'] ?? 'null'); } catch {}
+  const sameOwner=previous?.pid===owner && previous.started===started && previous.created_ms===terminal.created_ms;
+  if(sameOwner && previous.entered>=entered && previous.sessionId!==binding.sessionId) return 'changed';
+  binding.entered=sameOwner && previous.sessionId===binding.sessionId && previous.entered || entered;
+  return syncAlma(terminal,event.session_id,{...io,footer:JSON.stringify(binding)});
+}
+
 async function run() {
   const address=process.env.HC_TERMINAL_ID;
   stage='terminal-environment';
@@ -47,16 +60,11 @@ async function run() {
   const terminal=matches[0];
   if (!['SessionStart','UserPromptSubmit'].includes(event.hook_event_name)) {stage='unsupported-event';return;}
   stage='alma-probe';
-  const result=syncAlma(terminal,event.session_id,{
+  const started=Math.floor(Date.parse(command('/bin/ps',['-p',String(owner),'-o','lstart=']).trim())/1000);
+  const result=syncEvent(terminal,event,owner,started,{
     read:id=>JSON.parse(command('hc',['get',id])),
     write:(id,...labels)=>command('hc',['label',id,...labels]),
   });
-  stage='alma-'+result;
-  const started=Math.floor(Date.parse(command('/bin/ps',['-p',String(owner),'-o','lstart=']).trim())/1000);
-  const binding=eventBinding(event,terminal,owner,started);
-  if (!binding) {stage+='-footer-skipped';return;}
-  stage+='-footer-write';
-  if (terminal.labels?.['workbench.footer.binding']!==JSON.stringify(binding)) command('hc',['label',terminal.address,'workbench.footer.binding='+JSON.stringify(binding)]);
   stage=result==='bound'?'bound':'alma-'+result;
 }
 
